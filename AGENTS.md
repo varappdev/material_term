@@ -1,0 +1,85 @@
+# Material Term
+
+A terminal emulator in Kotlin Multiplatform and Compose Multiplatform. `README.md` has the modules, keys, settings
+and known gaps; update it when one of those changes.
+
+## Embeddable
+
+`Terminal` has to work as a plain Compose component in other people's apps, Android included. The desktop app is only
+its first user.
+
+- `terminal-core` and `terminal-ui` use public, common Kotlin, coroutines and Compose APIs only. Skia, SDL, AWT, JVM
+  classes, Material and Compose internals belong in `desktop-app`, and processes in `terminal-pty`.
+- What a platform has to provide comes in as a parameter, like `onOpenLink` and `primarySelection` of `Terminal`.
+- These modules have no Android target, so nothing here checks them for Android. After using a new API in them, compile
+  a copy of both outside the repo with the plugin `com.android.kotlin.multiplatform.library`.
+
+## How it fits together
+
+Bytes from a `TerminalConnection` → `VtParser` → `Emulator` → `Screen` → immutable `TerminalFrame`s in
+`TerminalSession.frames` → `TerminalRenderer`. Input goes back through `TerminalSession`.
+
+- **The grid**: every character starts at a whole multiple of `CellMetrics.width`. Text is laid out in runs as long
+  as possible for speed, so anything that isn't exactly one cell wide gets a layout of its own.
+- **Row cache**: `TerminalRenderer` keeps prepared rows by `TerminalLine`. Whatever changes a row's look without
+  changing its line, such as the palette or the cursor splitting a ligature, has to be handled outside that cache or
+  clear it.
+- **Ligatures** must not cross colours or the cursor. Skia only separates shaping for a different font or baseline,
+  and not for other colours, spacing or font features, hence the tiny `ODD_SHIFT`.
+- **Nerd Font icons** are two cells wide although programs count one. They use the next cell if it is blank.
+- **Cursor**: ncurses sends `CSI ? 12 l` whenever it shows the cursor, so that returns to the user's blinking setting
+  instead of turning it off.
+
+`desktop-app/.../window` is our own SDL3 window, because Compose's only knows X11. It uses Compose internals and
+Skiko's GPU API, which makes it the first place to look after a Compose update. It must work on native Wayland, and
+stay free of GTK.
+
+Material 3 needs the rest of Compose at exactly its version, so `compose` in `gradle/libs.versions.toml` covers both.
+It is an alpha on purpose, for Material 3 Expressive.
+
+## Testing
+
+```sh
+./gradlew build allTests :terminal-pty:test                    # everything; needs no display
+./gradlew :terminal-core:jvmTest --tests '*EmulatorTest'       # one class
+```
+
+Done means that this passes without compiler warnings, and that you have looked at a screenshot if anything visible
+changed. Escape sequences go in `EmulatorTest`, input and pixels in `TerminalTest`.
+
+### Screenshots
+
+Run the app in a headless `cage`, away from the user's desktop and settings. The program in the terminal takes the
+picture with `grim`, and the app closes when it ends:
+
+```sh
+D=$(mktemp -d)
+cat > $D/shot.sh <<'EOF'
+printf 'a => b \e[31mred\e[m\n'; sleep 1; grim "$1"
+EOF
+env -u DISPLAY -u WAYLAND_DISPLAY XDG_CONFIG_HOME=$D/config \
+  WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=gles2 \
+  timeout 60 cage -- ./gradlew -q :desktop-app:run --args="bash $D/shot.sh $D/shot.png"
+```
+
+- Settings for the run go in `$D/config/material-term/settings.properties`; `Settings.kt` has the keys.
+- `cage` shows our title bar; `MATERIAL_TERM_TITLE_BAR=0` hides it.
+- Keys and clicks need a client of the Wayland virtual keyboard and pointer protocols (`xdotool` is for X11). The first
+  key of a new virtual keyboard gets lost, so send a harmless one first.
+
+### Speed
+
+Being fast is a feature: in DOOM-fire it beats kitty. After changing the parser, the session or the renderer, compare
+with the old code in alternating rounds at the same size (160x50), on the real display with nothing else running.
+Measure two numbers, because output that is accepted isn't always drawn:
+
+- Accepted: frames per second that a program can write.
+- Drawn: `wl_surface.commit` lines per second with `WAYLAND_DEBUG=1`.
+
+Include every letter in a random colour, the worst case for text layout.
+
+## Conventions
+
+- Comments are few, and give the reason rather than what the code does. Prose is plain British English.
+- Commit and push only when the user asks. Commit messages follow Conventional Commits, with the module as the scope if
+  only one is affected: `fix(terminal-ui): …`. Scopes are `terminal-core`, `terminal-ui`, `terminal-pty` and `desktop-app`.

@@ -1,0 +1,61 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.compose)
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_17
+    }
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+// Like compose.desktop.currentOs, for the computer that builds it.
+val lwjglNatives = run {
+    val system = System.getProperty("os.name")
+    val isArm = System.getProperty("os.arch") in setOf("aarch64", "arm64")
+    val name = when {
+        system.startsWith("Mac") -> "macos"
+        system.startsWith("Windows") -> "windows"
+        else -> "linux"
+    }
+    "natives-$name" + if (isArm) "-arm64" else ""
+}
+
+dependencies {
+    implementation(project(":terminal-ui"))
+    implementation(project(":terminal-pty"))
+    implementation(compose.desktop.currentOs)
+    implementation(libs.compose.material3)
+    for (library in listOf(libs.lwjgl.core, libs.lwjgl.sdl)) {
+        implementation(library)
+        runtimeOnly(variantOf(library) { classifier(lwjglNatives) })
+    }
+    testImplementation(kotlin("test"))
+}
+
+compose.desktop {
+    application {
+        mainClass = "dev.varapp.materialterm.desktop.MainKt"
+        // LWJGL and pty4j call into native code.
+        jvmArgs("--enable-native-access=ALL-UNNAMED")
+        // LWJGL otherwise uses a class that Java warns about on every start.
+        jvmArgs("--add-exports", "java.base/jdk.internal.misc=ALL-UNNAMED")
+        // macOS only lets the first thread have windows.
+        if (System.getProperty("os.name").startsWith("Mac")) jvmArgs("-XstartOnFirstThread")
+
+        nativeDistributions {
+            targetFormats(TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.Dmg, TargetFormat.Msi)
+            packageName = "material-term"
+            packageVersion = "1.0.0"
+        }
+    }
+}

@@ -1,0 +1,180 @@
+package dev.varapp.materialterm.desktop
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.expressiveLightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.varapp.materialterm.core.SessionState
+import dev.varapp.materialterm.core.TerminalPalette
+import dev.varapp.materialterm.core.TerminalSession
+import dev.varapp.materialterm.desktop.settings.SettingsPane
+import dev.varapp.materialterm.desktop.settings.SettingsStore
+import dev.varapp.materialterm.desktop.settings.Theme
+import dev.varapp.materialterm.desktop.window.WindowScope
+import dev.varapp.materialterm.desktop.window.runWindow
+import dev.varapp.materialterm.pty.PtyConnector
+import dev.varapp.materialterm.ui.Terminal
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Runs the command given as arguments, or the user's shell. */
+fun main(args: Array<String>) =
+    runWindow(id = "material-term", title = DEFAULT_TITLE, width = 900, height = 600) { App(args.toList()) }
+
+@Composable
+private fun WindowScope.App(command: List<String>) {
+    val scope = rememberCoroutineScope()
+    val store = remember { SettingsStore() }
+    val settings = store.settings
+    SaveChanges(store)
+    val session = remember {
+        TerminalSession(scope, PtyConnector(command.ifEmpty { PtyConnector.defaultShell() }))
+    }
+    val sessionTitle by session.title.collectAsState()
+    val state by session.state.collectAsState()
+
+    LaunchedEffect(sessionTitle) { title = sessionTitle.ifEmpty { DEFAULT_TITLE } }
+    LaunchedEffect(state) { if (state == SessionState.Closed(null)) close() }
+    LaunchedEffect(session) { session.bells.collect { if (store.settings.bell) withContext(Dispatchers.IO) { ringBell() } } }
+
+    val isDark = when (settings.theme) {
+        Theme.System -> isDark
+        Theme.Light -> false
+        Theme.Dark -> true
+    }
+    val colors = remember(isDark) { if (isDark) darkColorScheme() else expressiveLightColorScheme() }
+    val palette = terminalPalette(colors, if (isDark) TerminalPalette.Dark else TerminalPalette.Light)
+    LaunchedEffect(session, palette) { session.setPalette(palette) }
+    LaunchedEffect(session, settings.cursor) { session.setCursorStyle(settings.cursor) }
+    LaunchedEffect(session, settings.maxHistory) { session.setMaxHistory(settings.maxHistory) }
+    val font = remember(settings.fontFamily) { terminalFont(settings.fontFamily) }
+
+    var showsSettings by remember { mutableStateOf(false) }
+    val terminalFocus = remember { FocusRequester() }
+    fun toggleSettings() {
+        showsSettings = !showsSettings
+        // The pane takes the focus itself.
+        if (!showsSettings) terminalFocus.requestFocus()
+    }
+
+    MaterialExpressiveTheme(colors) {
+        // Stands out from the windows behind it, where nothing else draws its edges.
+        val border = if (needsTitleBar && !isMaximised) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
+        val shortcuts = Modifier.onPreviewKeyEvent { event ->
+            val isShortcut = event.key == Key.Comma && (event.isCtrlPressed || event.isMetaPressed)
+            if (isShortcut && event.type == KeyEventType.KeyDown) toggleSettings()
+            isShortcut
+        }
+        Surface(Modifier.fillMaxSize().then(shortcuts), border = border) {
+            Column(Modifier.padding(if (border != null) border.width else 0.dp)) {
+                if (needsTitleBar) TitleBar(::toggleSettings)
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    Terminal(
+                        session,
+                        Modifier.fillMaxSize().padding(8.dp),
+                        fontFamily = font,
+                        fontSize = settings.fontSize.sp,
+                        focusRequester = terminalFocus,
+                        primarySelection = primarySelection,
+                        onOpenLink = { scope.launch(Dispatchers.IO) { openLink(it) } },
+                    )
+                    SlidingSettings(showsSettings, store, ::toggleSettings, Modifier.align(Alignment.CenterEnd))
+                }
+                (state as? SessionState.Closed)?.cause?.let { cause ->
+                    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.errorContainer) {
+                        Text("The terminal has stopped: ${cause.message ?: cause}", Modifier.padding(12.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SlidingSettings(isVisible: Boolean, store: SettingsStore, onClose: () -> Unit, modifier: Modifier) {
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        isVisible,
+        modifier,
+        enter = slideInHorizontally(motion.defaultSpatialSpec()) { it },
+        exit = slideOutHorizontally(motion.fastSpatialSpec()) { it },
+    ) {
+        val focus = remember { FocusRequester() }
+        // Also when it opens again before it is gone.
+        val isOpening = transition.targetState == EnterExitState.Visible
+        LaunchedEffect(isOpening) { if (isOpening) focus.requestFocus() }
+        SettingsPane(
+            store.settings,
+            onChange = { store.settings = it },
+            onClose = onClose,
+            Modifier.padding(8.dp).widthIn(max = 400.dp).fillMaxSize().focusRequester(focus),
+        )
+    }
+}
+
+@Composable
+private fun SaveChanges(store: SettingsStore) {
+    LaunchedEffect(store) {
+        snapshotFlow { store.settings }.collectLatest {
+            // A slider changes them many times in a row.
+            delay(500)
+            withContext(Dispatchers.IO) { store.save() }
+        }
+    }
+    DisposableEffect(store) { onDispose(store::save) }
+}
+
+private const val DEFAULT_TITLE = "Material Term"
+
+/** Gives the terminal the colours of the rest of the app. */
+private fun terminalPalette(colors: ColorScheme, base: TerminalPalette): TerminalPalette {
+    fun Color.rgb() = toArgb() and 0xFFFFFF
+    return base.copy(
+        foreground = colors.onSurface.rgb(),
+        background = colors.surface.rgb(),
+        cursor = colors.primary.rgb(),
+        selection = colors.secondaryContainer.rgb(),
+    )
+}

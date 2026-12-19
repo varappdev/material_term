@@ -1,0 +1,276 @@
+package dev.varapp.materialterm.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.varapp.materialterm.core.PointerShape
+import dev.varapp.materialterm.core.TerminalPalette
+import dev.varapp.materialterm.core.TerminalSelection
+import dev.varapp.materialterm.core.TerminalSession
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+/** Holds the text that was selected last, in any program. The middle mouse button pastes it. */
+interface PrimarySelection {
+    var text: String?
+}
+
+/**
+ * Shows [session], and sends what the user does to it. The size of the terminal follows the size of this.
+ *
+ * The colours come from the palette of the session. [fontFamily] should be monospaced. [onOpenLink] gets the
+ * address when the user clicks a link while holding Ctrl. It starts with `http:`, `https:`, `mailto:` or `file:`.
+ * [primarySelection] is for systems that have one.
+ */
+@Composable
+fun Terminal(
+    session: TerminalSession,
+    modifier: Modifier = Modifier,
+    fontFamily: FontFamily = FontFamily.Monospace,
+    fontSize: TextUnit = 14.sp,
+    focusRequester: FocusRequester = remember { FocusRequester() },
+    primarySelection: PrimarySelection? = null,
+    onOpenLink: (String) -> Unit = LocalUriHandler.current::openUri,
+) {
+    val frame = remember(session) { mutableStateOf(session.frames.value) }
+    LaunchedEffect(session) {
+        session.frames.collect { latest ->
+            // Waits for the display, so that the session makes as many frames as it can show.
+            withFrameNanos { frame.value = latest }
+            session.frameShown()
+        }
+    }
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer(cacheSize = 512)
+    val metrics = remember(measurer, density, fontFamily, fontSize) {
+        CellMetrics(measurer, TextStyle(fontFamily = fontFamily, fontSize = fontSize), density)
+    }
+    val renderer = remember(measurer, metrics) { TerminalRenderer(measurer, metrics) }
+
+    var selection by remember(session) { mutableStateOf<TerminalSelection?>(null) }
+    var isInputFocused by remember { mutableStateOf(false) }
+    val isFocused = isInputFocused && LocalWindowInfo.current.isWindowFocused
+    var isCursorOn by remember { mutableStateOf(true) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+
+    var hoveredCell by remember(session) { mutableStateOf<Pair<Int, Int>?>(null) }
+    // Follows the output, so that the link is always the one that is under the mouse now.
+    val hoveredLink by remember(session) {
+        derivedStateOf { hoveredCell?.let { (column, row) -> frame.value.linkAt(column, row) } }
+    }
+    val pointerShape by remember(session) {
+        derivedStateOf {
+            frame.value.pointerShape ?: if (frame.value.isMouseTracked) PointerShape.Arrow else PointerShape.Text
+        }
+    }
+    val openLink by rememberUpdatedState(onOpenLink)
+    val scope = rememberCoroutineScope()
+
+    @Suppress("DEPRECATION") // Its successor has no common way to read or write text.
+    val clipboard = LocalClipboardManager.current
+
+    LaunchedEffect(session, clipboard) { session.copiedTexts.collect { clipboard.setText(AnnotatedString(it)) } }
+    LaunchedEffect(session, metrics) { session.setCellSize(metrics.width.toInt(), metrics.height.toInt()) }
+    LaunchedEffect(session, metrics, size) { metrics.terminalSize(size)?.let(session::resize) }
+    LaunchedEffect(session, isFocused) { session.focusChanged(isFocused) }
+    LaunchedEffect(session) {
+        // The selected rows are gone, or have other numbers.
+        session.frames.map { it.size to it.isAlternateScreen }.distinctUntilChanged().drop(1).collect { selection = null }
+    }
+    LaunchedEffect(session) {
+        session.frames.map { it.cursor }.distinctUntilChanged().collectLatest { cursor ->
+            isCursorOn = true
+            while (cursor?.blinking == true) {
+                delay(CURSOR_BLINK_MILLIS)
+                isCursorOn = !isCursorOn
+            }
+        }
+    }
+    LaunchedEffect(focusRequester) { focusRequester.requestFocus() }
+
+    Box(
+        modifier
+            .clipToBounds()
+            .onSizeChanged { size = it }
+            .pointerHoverIcon(if (hoveredLink != null) PointerIcon.Hand else pointerShape.icon)
+            .pointerInput(session, metrics, primarySelection) {
+                val handler = PointerHandler(
+                    session,
+                    metrics,
+                    select = { selection = it },
+                    selected = {
+                        val selected = selection
+                        if (selected != null && primarySelection != null) {
+                            scope.launch { primarySelection.text = session.text(selected) }
+                        }
+                    },
+                    pasteSelected = { primarySelection?.text?.let(session::paste) },
+                    requestFocus = { focusRequester.requestFocus() },
+                    hover = { hoveredCell = it },
+                    openLink = { openLink(it) },
+                )
+                with(handler) { handle() }
+            },
+    ) {
+        Spacer(
+            Modifier.fillMaxSize().drawBehind {
+                with(renderer) { draw(frame.value, selection, hoveredLink, isFocused, isCursorOn || !isFocused) }
+            },
+        )
+        InputField(
+            session = session,
+            selection = { selection },
+            clearSelection = { selection = null },
+            style = metrics.style.copy(color = Color(0xFF000000.toInt() or frame.value.palette.foreground)),
+            modifier = Modifier
+                .offset {
+                    val cursor = frame.value.cursor
+                    IntOffset(
+                        ((cursor?.column ?: 0) * metrics.width).toInt(),
+                        ((cursor?.row ?: 0) * metrics.height).toInt(),
+                    )
+                }
+                .focusRequester(focusRequester)
+                .onFocusChanged { isInputFocused = it.isFocused },
+        )
+        hoveredLink?.takeIf { it.isHidden }?.let { link ->
+            // Not where the link itself may be.
+            val alignment = if (link.cells.any { it.row >= frame.value.size.rows - 2 }) Alignment.TopStart else Alignment.BottomStart
+            LinkTarget(link.uri, frame.value.palette, metrics.style, Modifier.align(alignment))
+        }
+    }
+}
+
+/** Shows where a link leads, because its text can claim anything. */
+@Composable
+private fun LinkTarget(uri: String, palette: TerminalPalette, style: TextStyle, modifier: Modifier) {
+    BasicText(
+        uri,
+        modifier.background(Color(0xFF000000.toInt() or palette.selection)).padding(horizontal = 8.dp, vertical = 2.dp),
+        style = style.copy(color = Color(0xFF000000.toInt() or palette.foreground)),
+        overflow = TextOverflow.MiddleEllipsis,
+        maxLines = 1,
+    )
+}
+
+private val PointerShape.icon: PointerIcon
+    get() = when (this) {
+        PointerShape.Arrow -> PointerIcon.Default
+        PointerShape.Text -> PointerIcon.Text
+        PointerShape.Hand -> PointerIcon.Hand
+        PointerShape.Crosshair -> PointerIcon.Crosshair
+    }
+
+/**
+ * Takes the keyboard. Text goes through a text field that is always empty, because only those work with dead
+ * keys, input methods and the keyboards of phones. It sits at the cursor, where those show what they compose.
+ */
+@Composable
+private fun InputField(
+    session: TerminalSession,
+    selection: () -> TerminalSelection?,
+    clearSelection: () -> Unit,
+    style: TextStyle,
+    modifier: Modifier,
+) {
+    val state = rememberTextFieldState()
+    val scope = rememberCoroutineScope()
+
+    @Suppress("DEPRECATION") // Its successor has no common way to read or write text.
+    val clipboard = LocalClipboardManager.current
+
+    val actions = remember(session, clipboard) {
+        object : TerminalActions {
+            override fun flushText() {
+                clearSelection()
+                if (state.composition != null || state.text.isEmpty()) return
+                val text = state.text.toString()
+                state.clearText()
+                // Some keyboards have Enter as text.
+                session.type(text.replace('\n', '\r'))
+            }
+
+            override fun copy() {
+                val selected = selection() ?: return
+                scope.launch { clipboard.setText(AnnotatedString(session.text(selected))) }
+            }
+
+            override fun paste() {
+                clearSelection()
+                clipboard.getText()?.let { session.paste(it.text) }
+            }
+
+            override fun scrollPage(direction: Int) =
+                session.scrollHistory(direction * (session.frames.value.size.rows - 1).coerceAtLeast(1))
+        }
+    }
+
+    LaunchedEffect(state, actions) {
+        snapshotFlow { state.text.isNotEmpty() && state.composition == null }.collect { if (it) actions.flushText() }
+    }
+
+    BasicTextField(
+        state = state,
+        modifier = modifier.onPreviewKeyEvent { session.handleKey(it, actions) },
+        textStyle = style,
+        cursorBrush = SolidColor(Color.Transparent),
+        lineLimits = TextFieldLineLimits.SingleLine,
+        // Keeps phones from correcting, predicting and learning what is typed.
+        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
+    )
+}
+
+private const val CURSOR_BLINK_MILLIS = 530L

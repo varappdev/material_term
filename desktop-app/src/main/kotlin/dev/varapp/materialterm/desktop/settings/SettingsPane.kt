@@ -1,0 +1,231 @@
+package dev.varapp.materialterm.desktop.settings
+
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.DropdownMenuGroup
+import androidx.compose.material3.DropdownMenuPopup
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ListItemShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.SelectableDropdownMenuItem
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.varapp.materialterm.core.CursorShape
+import dev.varapp.materialterm.desktop.Icons
+import dev.varapp.materialterm.desktop.monospaceFonts
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** Changes apply at once, so that the terminal next to it shows what they do. It needs the focus for its keys. */
+@Composable
+internal fun SettingsPane(settings: Settings, onChange: (Settings) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        modifier
+            .onKeyEvent { event ->
+                (event.key == Key.Escape).also { if (it && event.type == KeyEventType.KeyDown) onClose() }
+            }
+            .focusable(),
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shadowElevation = 6.dp,
+    ) {
+        Column {
+            Row(Modifier.padding(start = 24.dp, top = 16.dp, end = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Settings", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmallEmphasized)
+                FilledTonalIconButton(onClose, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Close, "Close the settings") }
+            }
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                Group("Appearance") {
+                    Choice("Theme", Theme.entries, settings.theme, Theme::label, position(0, 3)) { onChange(settings.copy(theme = it)) }
+                    FontChoice(settings.fontFamily, position(1, 3)) { onChange(settings.copy(fontFamily = it)) }
+                    FontSize(settings.fontSize, position(2, 3)) { onChange(settings.copy(fontSize = it)) }
+                }
+                Group("Cursor") {
+                    val cursor = settings.cursor
+                    Choice("Shape", CursorShape.entries, cursor.shape, CursorShape::label, position(0, 2)) {
+                        onChange(settings.copy(cursor = cursor.copy(shape = it)))
+                    }
+                    Toggle("Blinking", "Programs such as editors may choose their own cursor", cursor.blinking, position(1, 2)) {
+                        onChange(settings.copy(cursor = cursor.copy(blinking = it)))
+                    }
+                }
+                Group("Terminal") {
+                    Choice("Rows of history", Settings.HISTORY_SIZES, settings.maxHistory, { "%,d".format(it) }, position(0, 2)) {
+                        onChange(settings.copy(maxHistory = it))
+                    }
+                    Toggle("Bell", "Play a sound when a program asks for attention", settings.bell, position(1, 2)) {
+                        onChange(settings.copy(bell = it))
+                    }
+                }
+                // Always enabled, because the keyboard focus would be lost with it.
+                TextButton(
+                    { onChange(Settings()) },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
+                ) { Text("Reset to defaults") }
+            }
+        }
+    }
+}
+
+private val Theme.label get() = when (this) {
+    Theme.System -> "System"
+    Theme.Light -> "Light"
+    Theme.Dark -> "Dark"
+}
+
+private val CursorShape.label get() = when (this) {
+    CursorShape.Block -> "Block"
+    CursorShape.Underline -> "Underline"
+    CursorShape.Bar -> "Bar"
+}
+
+@Composable
+private fun Group(name: String, items: @Composable () -> Unit) {
+    Text(
+        name,
+        Modifier.padding(start = 8.dp, top = 16.dp, bottom = 8.dp),
+        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.titleSmallEmphasized,
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) { items() }
+}
+
+/** The shapes of an item in a [Group]. */
+@Composable
+private fun position(index: Int, count: Int): ListItemShapes = ListItemDefaults.segmentedShapes(index, count)
+
+@Composable
+private fun <T> Choice(name: String, options: List<T>, chosen: T, label: (T) -> String, shapes: ListItemShapes, onChoose: (T) -> Unit) {
+    SegmentedListItem(
+        shapes,
+        supportingContent = {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            ) {
+                options.forEachIndexed { index, option ->
+                    ToggleButton(
+                        checked = option == chosen,
+                        onCheckedChange = { onChoose(option) },
+                        modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
+                        shapes = when (index) {
+                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                        },
+                        // The text is in the middle anyway, and narrow windows need the room.
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                    ) { Text(label(option), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+            }
+        },
+    ) { Text(name) }
+}
+
+@Composable
+private fun Toggle(name: String, description: String, isOn: Boolean, shapes: ListItemShapes, onChange: (Boolean) -> Unit) {
+    val colors = ListItemDefaults.segmentedColors()
+    SegmentedListItem(
+        checked = isOn,
+        onCheckedChange = onChange,
+        // The switch shows it already.
+        shapes = shapes.copy(selectedShape = shapes.shape),
+        colors = colors.copy(
+            selectedContainerColor = colors.containerColor,
+            selectedContentColor = colors.contentColor,
+            selectedSupportingContentColor = colors.supportingContentColor,
+        ),
+        supportingContent = { Text(description) },
+        trailingContent = { Switch(isOn, onCheckedChange = null) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) { Text(name) }
+}
+
+@Composable
+private fun FontSize(size: Int, shapes: ListItemShapes, onChange: (Int) -> Unit) {
+    val state = remember {
+        val sizes = Settings.FONT_SIZES
+        SliderState(size.toFloat(), sizes.last - sizes.first - 1, sizes.first.toFloat()..sizes.last.toFloat())
+    }
+    state.value = size.toFloat()
+    SegmentedListItem(
+        shapes,
+        trailingContent = { Text("$size") },
+        supportingContent = {
+            Slider(state, { onChange(it.roundToInt()) })
+        },
+    ) { Text("Font size") }
+}
+
+@Composable
+private fun FontChoice(chosen: String?, shapes: ListItemShapes, onChoose: (String?) -> Unit) {
+    var isOpen by remember { mutableStateOf(false) }
+    val installed by produceState(emptyList<String>()) { value = withContext(Dispatchers.IO) { monospaceFonts } }
+    Box {
+        SegmentedListItem(
+            onClick = { isOpen = true },
+            shapes = shapes,
+            supportingContent = { Text(chosen ?: AUTOMATIC) },
+            trailingContent = { Icon(Icons.DropDown, contentDescription = null) },
+        ) { Text("Font") }
+        DropdownMenuPopup(isOpen, { isOpen = false }) {
+            val fonts = listOf(null) + installed
+            DropdownMenuGroup(MenuDefaults.groupShapes(), Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                fonts.forEachIndexed { index, font ->
+                    SelectableDropdownMenuItem(
+                        selected = font == chosen,
+                        onClick = {
+                            onChoose(font)
+                            isOpen = false
+                        },
+                        text = { Text(font ?: AUTOMATIC) },
+                        shapes = MenuDefaults.itemShape(index, fonts.size),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private const val AUTOMATIC = "Automatic"

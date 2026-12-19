@@ -1,0 +1,79 @@
+# Material Term
+
+A terminal emulator in Kotlin Multiplatform and Compose Multiplatform. It runs on the desktop for now, but only
+two small modules know that.
+
+| Module | What it is |
+| --- | --- |
+| `:terminal-core` | The emulator: escape sequences, screen, history, encoding of input, and `TerminalSession`. Common Kotlin, and only needs coroutines. |
+| `:terminal-ui` | `Terminal`, a composable that shows a session. Common Compose, without Material. |
+| `:terminal-pty` | `PtyConnector`, which runs a shell in a pseudo-terminal of the computer with pty4j. JVM desktop only. |
+| `:desktop-app` | A window with a terminal in the colours of Material 3. The window is made with [SDL](https://libsdl.org), because Compose's own only knows X11. |
+
+## Running
+
+Needs JDK 17 or later. It runs on Wayland on Linux if it can, and `SDL_VIDEO_DRIVER=x11` makes it use X11. The
+window has the class `material-term`. The bell needs `pw-play` or `paplay`, and the sounds of freedesktop.org.
+
+It doesn't use GTK. It draws its own title bar on desktops that leave that to the windows, such as GNOME.
+`MATERIAL_TERM_TITLE_BAR=1` always shows it, and `0` never does.
+
+`desktop-app/.../window` connects SDL with Compose. It uses parts of Compose that are internal, so a new version
+of Compose may need changes there.
+
+```sh
+./gradlew :desktop-app:run                  # your $SHELL
+./gradlew :desktop-app:run --args="htop"    # or another program
+./gradlew allTests :terminal-pty:test       # needs a Unix, and no display
+```
+
+| Keys | |
+| --- | --- |
+| Ctrl+, | Open or close the settings |
+| Ctrl+Shift+C, Ctrl+Shift+V | Copy and paste |
+| Middle click | Paste what was selected last, in any program |
+| Shift+Page Up, Shift+Page Down | Scroll through the history |
+| Ctrl+click | Open a link: an address in the text, or what a program has marked as one (OSC 8) |
+| Shift+mouse | Select text, scroll, paste, or open links (with Ctrl) while a program uses the mouse |
+
+Programs can copy to the clipboard with OSC 52, also through SSH, but not read it. They get all buttons and both
+directions of the wheel if they ask for the mouse.
+
+## Settings
+
+Theme, font and its size, cursor, length of the history, and the bell. Ctrl+, opens them, and so does the gear in
+the title bar where there is one. They are kept in `~/.config/material-term/settings.properties` on Linux, in
+`~/Library/Application Support/material-term` on macOS and in `%APPDATA%\material-term` on Windows. The program
+reads the file when it starts.
+
+Ligatures show if the font has them, except across two colours and under the cursor.
+
+They are made with Material 3 Expressive, which is why the project uses an alpha version of Compose.
+
+## Using it in another app
+
+`TerminalConnection` is all that a backend has to implement: read, write, resize and close.
+
+```kotlin
+val session = TerminalSession(scope, connector = { size -> MyConnection(size) })
+
+Terminal(session, Modifier.fillMaxSize())
+```
+
+For Android:
+
+1. Add an Android target to `:terminal-core` and `:terminal-ui`, with the plugin
+   `com.android.kotlin.multiplatform.library`. Their code compiles for Android as it is, but has not run there.
+2. Write a `TerminalConnection`, for example around the console streams of a virtual machine. A serial console
+   has no size, so programs in it need another way to learn it, such as `stty`.
+3. Add a row of keys for Escape, Ctrl, Tab and the arrows, which call `session.press` and `session.type`.
+   Backspace on soft keyboards that don't send it as a key needs work in `InputField` too.
+
+## What is missing
+
+- Characters of several code points with a width of their own, such as flags, skin tones and families. They
+  show as their parts, which is also how most programs count them.
+- Images, and the keyboard protocol of kitty.
+- Tabs and search.
+
+`tools/generate-width-table.py` writes the table of character widths again for a newer Unicode.

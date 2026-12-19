@@ -1,0 +1,434 @@
+package dev.varapp.materialterm.core
+
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+private const val ESC = "\u001B"
+
+class EmulatorTest {
+    private val replies = mutableListOf<String>()
+    private var title = ""
+    private val copied = mutableListOf<String>()
+
+    private fun terminal(columns: Int = 10, rows: Int = 4, history: Int = 100) = Emulator(
+        TerminalSize(columns, rows),
+        TerminalPalette.Dark,
+        history,
+        object : Emulator.Listener {
+            override fun reply(text: String) {
+                replies += text
+            }
+
+            override fun titleChanged(title: String) {
+                this@EmulatorTest.title = title
+            }
+
+            override fun bell() {}
+            override fun copy(text: String) {
+                copied += text
+            }
+
+            override fun synchronizedUpdateChanged(active: Boolean) {}
+        },
+    )
+
+    private fun Emulator.feed(text: String) = apply { feed(text.encodeToByteArray()) }
+    private fun Emulator.rows() = frame().lines.map { it.text() }
+    private fun Emulator.cursor() = frame().cursor!!.let { it.row to it.column }
+    private fun Emulator.everything() =
+        frame().let { text(TerminalSelection(TextPosition(it.firstLine, 0), TextPosition(it.screenLine + 99, 0))) }.trimEnd()
+
+    @Test
+    fun wrapsOnlyWhenTheNextCharacterComes() {
+        val terminal = terminal(columns = 5).feed("abcde")
+        assertEquals(0 to 4, terminal.cursor())
+        terminal.feed("\r\nx")
+        assertEquals(listOf("abcde", "x", "", ""), terminal.rows())
+        assertEquals(listOf("abcde", "fg", "", ""), terminal(columns = 5).feed("abcdefg").rows())
+    }
+
+    @Test
+    fun scrollsIntoTheHistory() {
+        val terminal = terminal(rows = 2).feed("1\r\n2\r\n3\r\n4")
+        assertEquals(listOf("3", "4"), terminal.rows())
+        terminal.scrollView(-1)
+        assertEquals(listOf("2", "3"), terminal.rows())
+        // New output doesn't move what is in view.
+        terminal.feed("\r\n5")
+        assertEquals(listOf("2", "3"), terminal.rows())
+        assertNull(terminal.frame().cursor)
+        terminal.scrollView(100)
+        assertEquals(listOf("4", "5"), terminal.rows())
+    }
+
+    @Test
+    fun forgetsTheOldestHistory() {
+        val terminal = terminal(rows = 2, history = 3).feed((1..20).joinToString("\r\n"))
+        terminal.scrollView(-100)
+        assertEquals(listOf("16", "17"), terminal.rows())
+        terminal.feed("\r\n21")
+        assertEquals(listOf("17", "18"), terminal.rows())
+    }
+
+    @Test
+    fun scrollsOnlyInsideTheRegion() {
+        val terminal = terminal().feed("a\r\nb\r\nc\r\nd$ESC[2;3r$ESC[3;1H\nx")
+        assertEquals(listOf("a", "c", "x", "d"), terminal.rows())
+        terminal.feed("$ESC[2;1H${ESC}My")
+        assertEquals(listOf("a", "y", "c", "d"), terminal.rows())
+        assertEquals(terminal.frame().firstLine, terminal.frame().screenLine)
+    }
+
+    @Test
+    fun insertsAndDeletes() {
+        assertEquals("ab  cdef", terminal().feed("abcdef$ESC[1;3H$ESC[2@").rows()[0])
+        assertEquals("abef", terminal().feed("abcdef$ESC[1;3H$ESC[2P").rows()[0])
+        assertEquals("ab  ef", terminal().feed("abcdef$ESC[1;3H$ESC[2X").rows()[0])
+        assertEquals(listOf("a", "", "b", "c"), terminal().feed("a\r\nb\r\nc\r\nd$ESC[2;1H$ESC[L").rows())
+        assertEquals(listOf("a", "c", "d", ""), terminal().feed("a\r\nb\r\nc\r\nd$ESC[2;1H$ESC[M").rows())
+    }
+
+    @Test
+    fun keepsWideCharactersWhole() {
+        val terminal = terminal(columns = 5).feed("漢字漢")
+        assertEquals(listOf("漢字", "漢", "", ""), terminal.rows())
+        assertEquals("漢字漢", terminal.everything())
+        // Overwriting one half removes the other.
+        terminal.feed("$ESC[1;2Hx")
+        assertEquals(" x字", terminal.rows()[0])
+        assertEquals("  漢", terminal(columns = 5).feed("漢漢$ESC[1;2H$ESC[1K").rows()[0])
+    }
+
+    @Test
+    fun combinesCharacters() {
+        val line = terminal().feed("e\u0301x👍🏽").frame().lines[0]
+        assertEquals("e\u0301", line.textAt(0))
+        assertEquals("x", line.textAt(1))
+        assertEquals(2, line.widthAt(2))
+    }
+
+    @Test
+    fun readsUtf8InPieces() {
+        val terminal = terminal()
+        for (byte in "é漢👍".encodeToByteArray()) terminal.feed(byteArrayOf(byte))
+        assertEquals("é漢👍", terminal.rows()[0])
+        val broken = terminal()
+        broken.feed(byteArrayOf(0xE6.toByte(), 'a'.code.toByte(), 0xFF.toByte()))
+        assertEquals("\uFFFDa\uFFFD", broken.rows()[0])
+    }
+
+    @Test
+    fun readsColors() {
+        val line = terminal()
+            .feed("$ESC[1;31ma$ESC[38;5;200mb$ESC[38;2;1;2;3;4mc$ESC[38:2::1:2:3md$ESC[38:2:1:2:3me$ESC[0;4:3;48;5;7mf$ESC[mg")
+            .frame().lines[0]
+        assertEquals(TerminalColor.indexed(1), line.styleAt(0).foreground)
+        assertTrue(line.styleAt(0).bold)
+        assertEquals(TerminalColor.indexed(200), line.styleAt(1).foreground)
+        for (column in 2..4) assertEquals(TerminalColor.rgb(0x010203), line.styleAt(column).foreground)
+        assertEquals(UnderlineStyle.Single, line.styleAt(2).underline)
+        assertEquals(UnderlineStyle.Curly, line.styleAt(5).underline)
+        assertEquals(TerminalColor.indexed(7), line.styleAt(5).background)
+        assertEquals(CellStyle.Default, line.styleAt(6))
+    }
+
+    @Test
+    fun ignoresWhatLooksLikeColorsButIsNot() {
+        // This is how vim and others switch on the extended keys of xterm.
+        val line = terminal().feed("$ESC[>4;2m$ESC[?4ma").frame().lines[0]
+        assertEquals(CellStyle.Default, line.styleAt(0))
+        assertEquals("ok", terminal().feed("${ESC}P+q544e$ESC\\${ESC}_secret$ESC\\$ESC[?ua$ESC[1Dok").rows()[0])
+    }
+
+    @Test
+    fun restoresTheScreenAfterFullScreenPrograms() {
+        val terminal = terminal().feed("shell$ESC[?1049h$ESC[Hvim")
+        assertEquals("vim", terminal.rows()[0])
+        assertTrue(terminal.frame().isAlternateScreen)
+        terminal.feed("$ESC[?1049l!")
+        assertEquals("shell!", terminal.rows()[0])
+    }
+
+    @Test
+    fun wrapsAgainWhenTheWidthChanges() {
+        val terminal = terminal(columns = 10, rows = 4).feed("one\r\nabcdefghijklmno\r\n$ ")
+        terminal.resize(TerminalSize(5, 4))
+        assertEquals(listOf("abcde", "fghij", "klmno", "$ "), terminal.rows())
+        assertEquals(3 to 2, terminal.cursor())
+        terminal.resize(TerminalSize(20, 4))
+        assertEquals(listOf("one", "abcdefghijklmno", "$ ", ""), terminal.rows())
+        assertEquals(2 to 2, terminal.cursor())
+    }
+
+    @Test
+    fun wrapsWideCharactersAgain() {
+        val terminal = terminal(columns = 6, rows = 6).feed("漢字漢字漢字")
+        for (columns in listOf(5, 3, 7, 4, 12)) {
+            terminal.resize(TerminalSize(columns, 6))
+            assertEquals("漢字漢字漢字", terminal.everything(), "at $columns columns")
+        }
+        assertEquals("漢字漢字漢字", terminal.rows()[0])
+    }
+
+    @Test
+    fun keepsTheCursorOnItsCharacterWhenTheWidthChanges() {
+        val terminal = terminal(columns = 10, rows = 6).feed("abcdefghijklmnopqr$ESC[1;8H")
+        for (columns in listOf(3, 4, 7, 20, 5)) {
+            terminal.resize(TerminalSize(columns, 6))
+            val (row, column) = terminal.cursor()
+            assertEquals("h", terminal.frame().lines[row].textAt(column), "at $columns columns")
+        }
+    }
+
+    @Test
+    fun keepsTheBottomInViewWhenTheHeightChanges() {
+        val terminal = terminal(rows = 4).feed("1\r\n2\r\n3\r\n4\r\n5")
+        terminal.resize(TerminalSize(10, 2))
+        assertEquals(listOf("4", "5"), terminal.rows())
+        terminal.resize(TerminalSize(10, 4))
+        assertEquals(listOf("2", "3", "4", "5"), terminal.rows())
+        // After a `clear` the old rows must not come back.
+        terminal.feed("$ESC[H$ESC[2J$ ")
+        terminal.resize(TerminalSize(10, 6))
+        assertEquals(listOf("$ ", "", "", "", "", ""), terminal.rows())
+    }
+
+    @Test
+    fun resizesTheShellBehindAFullScreenProgram() {
+        val terminal = terminal(columns = 10).feed("abcdefgh$ESC[?1049h")
+        terminal.resize(TerminalSize(4, 4))
+        terminal.feed("$ESC[?1049l!")
+        assertEquals(listOf("abcd", "efgh", "!", ""), terminal.rows())
+    }
+
+    @Test
+    fun answersQueries() {
+        terminal().feed("ab$ESC[c$ESC[6n$ESC[?2026\$p$ESC[?9999\$p$ESC]11;?\u0007")
+        assertEquals(
+            listOf("$ESC[?62;22;52c", "$ESC[1;3R", "$ESC[?2026;2\$y", "$ESC[?9999;0\$y", "$ESC]11;rgb:1212/1313/1818$ESC\\"),
+            replies,
+        )
+    }
+
+    @Test
+    fun changesTitleAndColors() {
+        val terminal = terminal().feed("$ESC]0;a;b$ESC\\$ESC]4;1;#010203;2;rgb:f/0/8\u0007x")
+        assertEquals("a;b", title)
+        assertEquals("x", terminal.rows()[0])
+        assertEquals(0x010203, terminal.frame().palette.indexed[1])
+        assertEquals(0xFF0088, terminal.frame().palette.indexed[2])
+        terminal.feed("$ESC]104;1\u0007")
+        assertEquals(TerminalPalette.Dark.indexed[1], terminal.frame().palette.indexed[1])
+        assertEquals(0xFF0088, terminal.frame().palette.indexed[2])
+    }
+
+    @Test
+    fun copiesWrappedRowsAsOne() {
+        val terminal = terminal(columns = 5).feed("abcdefg  \r\nx")
+        val top = terminal.frame().topLine
+        assertEquals("cdefg\nx", terminal.text(TerminalSelection(TextPosition(top, 2), TextPosition(top + 2, 5))))
+    }
+
+    @Test
+    fun reusesRowsThatDidNotChange() {
+        val terminal = terminal().feed("a\r\nb")
+        val before = terminal.frame().lines
+        val after = terminal.feed("c").frame().lines
+        assertTrue(before[0] === after[0])
+        assertFalse(before[1] === after[1])
+    }
+
+    @Test
+    fun drawsLines() {
+        assertEquals("┌─┐x", terminal().feed("$ESC(0lqk${ESC}(Bx").rows()[0])
+    }
+
+    @Test
+    fun colorsUnderlines() {
+        val terminal = terminal(columns = 12)
+            .feed("$ESC[4:3;58:2::1:2:3ma$ESC[58;5;9;1mb$ESC[58;2;1;2;3mc$ESC[59md$ESC[58;5;9m$ESC[me$ESC]8;;a:b\u0007$ESC[58;5;9mf$ESC[mg")
+        val line = terminal.frame().lines[0]
+        val rgb = TerminalColor.rgb(0x010203)
+        val indexed = TerminalColor.indexed(9)
+        val none = TerminalColor.Default
+        assertEquals(listOf(rgb, indexed, rgb, none, none, indexed, none), (0..6).map { line.underlineColorAt(it) })
+        assertTrue(line.styleAt(1).bold)
+        // Links and colours don't disturb each other.
+        assertEquals(listOf(null, "a:b", "a:b"), (4..6).map { line.linkAt(it)?.uri })
+        assertEquals(line.linkAt(5), line.linkAt(6))
+    }
+
+    @Test
+    fun tellsTheCurrentStyle() {
+        val style = "0;1;4:3;38:5:200;48:2::1:2:3;58:2::4:5:6"
+        terminal().feed("${ESC}P\$qm$ESC\\$ESC[${style}m${ESC}P\$qm$ESC\\${ESC}P\$qr$ESC\\")
+        assertEquals(listOf("${ESC}P1\$r0m$ESC\\", "${ESC}P1\$r${style}m$ESC\\", "${ESC}P0\$r$ESC\\"), replies)
+    }
+
+    @Test
+    fun attachesLinksToText() {
+        val terminal = terminal().feed("a$ESC]8;;https://x.y/?a;b$ESC\\漢c$ESC[m$ESC]8;;$ESC\\d$ESC]8;;https://x.y/?a;b\u0007e")
+        val line = terminal.frame().lines[0]
+        assertEquals("a漢cde", line.text())
+        assertEquals("https://x.y/?a;b", line.linkAt(1)?.uri)
+        for (column in 2..3) assertEquals(line.linkAt(1), line.linkAt(column))
+        for (column in listOf(0, 4, 6)) assertNull(line.linkAt(column))
+        // The same address again, but another link.
+        assertTrue(line.linkAt(1) != line.linkAt(5))
+        // What replaces the text of a link isn't part of it.
+        terminal.feed("$ESC]8;;\u0007\rxyz$ESC[1X")
+        for (column in 0..3) assertNull(terminal.frame().lines[0].linkAt(column))
+    }
+
+    @Test
+    fun keepsLinksWhenTheWidthChanges() {
+        val terminal = terminal(columns = 10).feed("ab$ESC]8;id=1;https://x.y$ESC\\cdefgh$ESC]8;;$ESC\\ij")
+        terminal.resize(TerminalSize(5, 4))
+        val lines = terminal.frame().lines
+        assertNull(lines[0].linkAt(1))
+        assertEquals("https://x.y", lines[0].linkAt(2)?.uri)
+        assertEquals(lines[0].linkAt(2), lines[1].linkAt(2))
+        assertNull(lines[1].linkAt(3))
+        terminal.feed("$ESC]8;id=1;https://x.y$ESC\\k")
+        assertEquals(lines[0].linkAt(2), terminal.frame().lines[1].linkAt(4))
+    }
+
+    @Test
+    fun copiesForThePrograms() {
+        terminal().feed("$ESC]52;c;aMOp$ESC\\$ESC]52;;YQ==\u0007$ESC]52;p;YQ\u0007")
+        assertEquals(listOf("hé", "a", "a"), copied)
+        // Neither broken text nor a question changes anything, or gets an answer.
+        terminal().feed("$ESC]52;c;*\u0007$ESC]52;c;?\u0007$ESC]52;c;\u0007")
+        assertEquals(3, copied.size)
+        assertEquals(emptyList(), replies)
+        val long = "x".repeat(300_000)
+        terminal().feed("$ESC]52;c;${kotlin.io.encoding.Base64.encode(long.encodeToByteArray())}\u0007")
+        assertEquals(long, copied.last())
+    }
+
+    @Test
+    fun tellsThatItCanCopy() {
+        val terminal = terminal().feed("${ESC}P+q4d73;544e$ESC\\ok")
+        assertEquals("ok", terminal.rows()[0])
+        val value = "1b5d35323b25703125733b257032257307"
+        assertEquals(listOf("${ESC}P1+r4d73=$value$ESC\\", "${ESC}P0+r544e$ESC\\"), replies)
+    }
+
+    @Test
+    fun tellsAboutPixelsAndPointerShape() {
+        val terminal = terminal(columns = 10, rows = 4)
+        terminal.setCellSize(9, 20)
+        terminal.feed("$ESC[14t$ESC[16t$ESC[?1003h$ESC[?1016h$ESC[?1016\$p$ESC]22;pointer$ESC\\")
+        assertEquals(listOf("$ESC[4;80;90t", "$ESC[6;20;9t", "$ESC[?1016;1\$y"), replies)
+        assertTrue(terminal.frame().isMouseTrackedInPixels)
+        assertEquals(PointerShape.Hand, terminal.frame().pointerShape)
+        val move = TerminalMouseEvent(MouseAction.Move, MouseButton.None, column = 1, row = 1, x = 12, y = 34)
+        assertEquals("$ESC[<35;13;35M", terminal.encodeMouse(move)?.decodeToString())
+        assertNull(terminal.feed("$ESC]22;$ESC\\").frame().pointerShape)
+    }
+
+    /** Random bytes must not crash it, whatever the sizes. */
+    @Test
+    fun survivesNoise() {
+        val random = kotlin.random.Random(1)
+        val pieces = listOf("$ESC[", "$ESC", ";", "?", "漢", "\u0301", "\n", "\r", "\t", "a", "bc", "$ESC]", "\u0007", "$ESC[?1049h", "$ESC[?1049l", "$ESC]8;;a:b\u0007", "$ESC]8;;\u0007", "$ESC[?6h", "$ESC[4h")
+        val finals = "@ABCDEFGHIJKLMPSTXZ`abcdefghlmnrsu78M"
+        repeat(300) {
+            val terminal = terminal(1 + random.nextInt(12), 1 + random.nextInt(6), history = 20)
+            repeat(200) {
+                terminal.feed(
+                    when (random.nextInt(4)) {
+                        0 -> random.nextInt(0, 30).toString()
+                        1 -> finals.random(random).toString()
+                        2 -> "$ESC[${random.nextInt(0, 15)};${random.nextInt(0, 15)}${finals.random(random)}"
+                        else -> pieces.random(random)
+                    },
+                )
+                if (random.nextInt(20) == 0) {
+                    terminal.resize(TerminalSize(1 + random.nextInt(12), 1 + random.nextInt(6)))
+                }
+                if (random.nextInt(20) == 0) terminal.scrollView(random.nextInt(-10, 10))
+                val frame = terminal.frame()
+                assertEquals(frame.size.rows, frame.lines.size)
+                for (line in frame.lines) {
+                    assertTrue(line.length <= frame.size.columns)
+                    for (column in 0 until line.length) {
+                        // Both halves of a wide character are always there.
+                        if (line.isWideTail(column)) assertEquals(2, cellWidth(line.codePointAt(column - 1)))
+                        if (line.codePointAt(column) > 0 && cellWidth(line.codePointAt(column)) == 2) {
+                            assertTrue(line.isWideTail(column + 1))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun usesTheDefaultCursorUnlessTheProgramChooses() {
+        val terminal = terminal()
+        fun style() = terminal.frame().cursor!!.run { CursorStyle(shape, blinking) }
+        val default = CursorStyle(CursorShape.Bar, blinking = true)
+        assertEquals(CursorStyle(CursorShape.Block, blinking = false), style())
+        terminal.defaultCursor = default
+        assertEquals(default, style())
+        // What ncurses sends to show the cursor.
+        assertEquals(default, terminal.feed("$ESC[?12l$ESC[?25h").run { style() })
+        terminal.feed("$ESC[4 q")
+        assertEquals(CursorStyle(CursorShape.Underline, blinking = false), style())
+        terminal.defaultCursor = CursorStyle()
+        assertEquals(CursorStyle(CursorShape.Underline, blinking = false), style())
+        terminal.defaultCursor = default
+        assertEquals(default, terminal.feed("$ESC[0 q").run { style() })
+        assertEquals(default, terminal.feed("$ESC[2 q${ESC}c").run { style() })
+    }
+
+    @Test
+    fun forgetsTheOldestRowsWhenTheHistoryShrinks() {
+        val terminal = terminal(rows = 2).feed("1\r\n2\r\n3\r\n4\r\n5")
+        terminal.scrollView(-3)
+        assertEquals(listOf("1", "2"), terminal.rows())
+        terminal.setMaxHistory(1)
+        assertEquals(listOf("3", "4"), terminal.rows())
+        assertEquals("3\n4\n5", terminal.everything())
+        terminal.setMaxHistory(0)
+        assertEquals("4\n5", terminal.feed("").everything())
+        terminal.setMaxHistory(5)
+        assertEquals("4\n5\n6", terminal.feed("\r\n6").everything())
+    }
+}
+
+class InputEncoderTest {
+    @Test
+    fun encodesKeys() {
+        fun key(key: TerminalKey, modifiers: KeyModifiers = KeyModifiers.None, application: Boolean = false) =
+            InputEncoder.key(key, modifiers, application, newLineMode = false)
+        assertEquals("$ESC[A", key(TerminalKey.Up))
+        assertEquals("${ESC}OA", key(TerminalKey.Up, application = true))
+        assertEquals("$ESC[1;5C", key(TerminalKey.Right, KeyModifiers(ctrl = true), application = true))
+        assertEquals("$ESC[3;2~", key(TerminalKey.Delete, KeyModifiers(shift = true)))
+        assertEquals("\u0003", InputEncoder.character('c', KeyModifiers(ctrl = true)))
+        assertEquals("${ESC}b", InputEncoder.character('b', KeyModifiers(alt = true)))
+    }
+
+    @Test
+    fun doesNotLetPastedTextEndTheBrackets() {
+        assertEquals("a\rb\r", InputEncoder.paste("a\r\nb\n", bracketed = false))
+        assertEquals("$ESC[200~a[201~rm$ESC[201~", InputEncoder.paste("a$ESC[201~rm", bracketed = true))
+    }
+
+    @Test
+    fun reportsTheMouse() {
+        val press = TerminalMouseEvent(MouseAction.Press, MouseButton.Left, column = 2, row = 1)
+        assertNull(InputEncoder.mouse(press, MouseTracking.Off, MouseEncoding.Sgr))
+        assertEquals("$ESC[<0;3;2M", InputEncoder.mouse(press, MouseTracking.Clicks, MouseEncoding.Sgr)?.decodeToString())
+        assertContentEquals("$ESC[M #\"".encodeToByteArray(), InputEncoder.mouse(press, MouseTracking.Clicks, MouseEncoding.Old))
+        val drag = press.copy(action = MouseAction.Move)
+        assertNull(InputEncoder.mouse(drag, MouseTracking.Clicks, MouseEncoding.Sgr))
+        assertEquals("$ESC[<32;3;2M", InputEncoder.mouse(drag, MouseTracking.Drags, MouseEncoding.Sgr)?.decodeToString())
+    }
+}
