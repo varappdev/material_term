@@ -1,0 +1,13 @@
+name = "Ayu Mirage"
+fallback = "ayu"
+
+[dark]
+foreground = "#CCCAC2"
+background = "#1F2430"
+accent = "#FFCC66"
+cursor = "#FFCC66"
+selection = "#274364"
+ansi = [
+    "#171B24", "#ED8274", "#87D96C", "#FACC6E", "#6DCBFA", "#DABAFA", "#90E1C6", "#C7C7C7",
+    "#686868", "#F28779", "#D5FF80", "#FFD173", "#73D0FF", "#DFBFFF", "#95E6CB", "#FFFFFF",
+]

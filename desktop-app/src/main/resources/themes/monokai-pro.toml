@@ -1,0 +1,23 @@
+name = "Monokai Pro"
+
+[dark]
+foreground = "#FCFCFA"
+background = "#2D2A2E"
+accent = "#FFD866"
+cursor = "#C1C0C0"
+selection = "#5B595C"
+ansi = [
+    "#2D2A2E", "#FF6188", "#A9DC76", "#FFD866", "#FC9867", "#AB9DF2", "#78DCE8", "#FCFCFA",
+    "#727072", "#FF6188", "#A9DC76", "#FFD866", "#FC9867", "#AB9DF2", "#78DCE8", "#FCFCFA",
+]
+
+[light]
+foreground = "#29242A"
+background = "#FAF4F2"
+accent = "#E14775"
+cursor = "#706B6E"
+selection = "#BFB9BA"
+ansi = [
+    "#FAF4F2", "#E14775", "#269D69", "#CC7A0A", "#E16032", "#7058BE", "#1C8CA8", "#29242A",
+    "#A59FA0", "#E14775", "#269D69", "#CC7A0A", "#E16032", "#7058BE", "#1C8CA8", "#29242A",
+]

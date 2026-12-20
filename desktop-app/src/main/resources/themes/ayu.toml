@@ -1,0 +1,23 @@
+name = "Ayu"
+
+[dark]
+foreground = "#BFBDB6"
+background = "#0B0E14"
+accent = "#E6B450"
+cursor = "#E6B450"
+selection = "#18324F"
+ansi = [
+    "#11151C", "#EA6C73", "#7FD962", "#F9AF4F", "#53BDFA", "#CDA1FA", "#90E1C6", "#C7C7C7",
+    "#686868", "#F07178", "#AAD94C", "#FFB454", "#59C2FF", "#D2A6FF", "#95E6CB", "#FFFFFF",
+]
+
+[light]
+foreground = "#5C6166"
+background = "#F8F9FA"
+accent = "#FFAA33"
+cursor = "#FFAA33"
+selection = "#D3E1F5"
+ansi = [
+    "#000000", "#EA6C6D", "#6CBF43", "#ECA944", "#3199E1", "#9E75C7", "#46BA94", "#BABABA",
+    "#686868", "#F07171", "#86B300", "#F2AE49", "#399EE6", "#A37ACC", "#4CBF99", "#D1D1D1",
+]

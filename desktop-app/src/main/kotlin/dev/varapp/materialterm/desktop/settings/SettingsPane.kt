@@ -60,7 +60,15 @@ import kotlinx.coroutines.withContext
 
 /** Changes apply at once, so that the terminal next to it shows what they do. It needs the focus for its keys. */
 @Composable
-internal fun SettingsPane(settings: Settings, onChange: (Settings) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SettingsPane(
+    settings: Settings,
+    themes: List<ColorTheme>,
+    /** Which of the [themes] to offer. */
+    isDark: Boolean,
+    onChange: (Settings) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Surface(
         modifier
             .onKeyEvent { event ->
@@ -87,7 +95,7 @@ internal fun SettingsPane(settings: Settings, onChange: (Settings) -> Unit, onCl
                         onChange(settings.copy(opacity = it))
                     }
                 }
-                ColorsGroup(settings, onChange)
+                ColorsGroup(settings, themes, isDark, onChange)
                 Group("Cursor") {
                     val cursor = settings.cursor
                     Choice("Shape", CursorShape.entries, cursor.shape, CursorShape::label, position(0, 2)) {

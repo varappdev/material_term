@@ -60,9 +60,11 @@ import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorSpace
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.ImageInfo
+import dev.varapp.materialterm.desktop.settings.ColorSource
 import dev.varapp.materialterm.desktop.settings.SettingsPane
 import dev.varapp.materialterm.desktop.settings.SettingsStore
 import dev.varapp.materialterm.desktop.settings.Theme
+import dev.varapp.materialterm.desktop.settings.closest
 import dev.varapp.materialterm.desktop.window.WindowScope
 import dev.varapp.materialterm.desktop.window.runWindow
 import dev.varapp.materialterm.pty.PtyConnector
@@ -114,9 +116,13 @@ private fun WindowScope.App(command: List<String>) {
         Theme.Light -> false
         Theme.Dark -> true
     }
-    val customColors = settings.colors.takeIf { settings.hasCustomColors }
-    val colors = remember(customColors, isDark) { customColors?.toColorScheme(isDark) ?: defaultColorScheme(isDark) }
-    val palette = terminalPalette(colors, if (isDark) TerminalPalette.Dark else TerminalPalette.Light)
+    val customColors = settings.colors.takeIf { settings.colorSource == ColorSource.Custom }
+    val theme = if (settings.colorSource == ColorSource.Theme) store.themes.closest(settings.colorTheme, isDark) else null
+    val themeColors = theme?.colors(isDark)
+    val colors = remember(customColors, themeColors, isDark) {
+        themeColors?.toColorScheme() ?: customColors?.toColorScheme(isDark) ?: defaultColorScheme(isDark)
+    }
+    val palette = themeColors?.palette ?: terminalPalette(colors, if (isDark) TerminalPalette.Dark else TerminalPalette.Light)
     LaunchedEffect(session, palette) { session.setPalette(palette) }
     LaunchedEffect(session, settings.cursor) { session.setCursorStyle(settings.cursor) }
     LaunchedEffect(session, settings.maxHistory) { session.setMaxHistory(settings.maxHistory) }
@@ -166,7 +172,7 @@ private fun WindowScope.App(command: List<String>) {
                     )
                     ProgressBar(session, Modifier.align(Alignment.TopCenter).padding(horizontal = 8.dp))
                     SizeOverlay(session, Modifier.align(Alignment.Center))
-                    SlidingSettings(showsSettings, store, ::toggleSettings, Modifier.align(Alignment.CenterEnd))
+                    SlidingSettings(showsSettings, store, isDark, ::toggleSettings, Modifier.align(Alignment.CenterEnd))
                 }
                 store.problem?.let { Problem(it) }
                 (state as? SessionState.Closed)?.cause?.let { Problem("The terminal has stopped: ${it.message ?: it}") }
@@ -192,7 +198,7 @@ private fun Modifier.margin(width: Dp, color: Color) = this
     .padding(width)
 
 @Composable
-private fun SlidingSettings(isVisible: Boolean, store: SettingsStore, onClose: () -> Unit, modifier: Modifier) {
+private fun SlidingSettings(isVisible: Boolean, store: SettingsStore, isDark: Boolean, onClose: () -> Unit, modifier: Modifier) {
     val motion = MaterialTheme.motionScheme
     AnimatedVisibility(
         isVisible,
@@ -206,6 +212,8 @@ private fun SlidingSettings(isVisible: Boolean, store: SettingsStore, onClose: (
         LaunchedEffect(isOpening) { if (isOpening) focus.requestFocus() }
         SettingsPane(
             store.settings,
+            store.themes,
+            isDark,
             onChange = { store.settings = it },
             onClose = onClose,
             Modifier.padding(8.dp).widthIn(max = 400.dp).fillMaxSize().focusRequester(focus),

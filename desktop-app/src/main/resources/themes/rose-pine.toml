@@ -1,0 +1,23 @@
+name = "Rosé Pine"
+
+[dark]
+foreground = "#E0DEF4"
+background = "#191724"
+accent = "#EBBCBA"
+cursor = "#E0DEF4"
+selection = "#403D52"
+ansi = [
+    "#26233A", "#EB6F92", "#31748F", "#F6C177", "#9CCFD8", "#C4A7E7", "#EBBCBA", "#E0DEF4",
+    "#6E6A86", "#EB6F92", "#31748F", "#F6C177", "#9CCFD8", "#C4A7E7", "#EBBCBA", "#E0DEF4",
+]
+
+[light]
+foreground = "#575279"
+background = "#FAF4ED"
+accent = "#D7827E"
+cursor = "#575279"
+selection = "#DFDAD9"
+ansi = [
+    "#F2E9E1", "#B4637A", "#286983", "#EA9D34", "#56949F", "#907AA9", "#D7827E", "#575279",
+    "#9893A5", "#B4637A", "#286983", "#EA9D34", "#56949F", "#907AA9", "#D7827E", "#575279",
+]

@@ -1,5 +1,6 @@
 package dev.varapp.materialterm.desktop.settings
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,6 +18,8 @@ import java.nio.file.StandardWatchEventKinds.ENTRY_CREATE
 import java.nio.file.StandardWatchEventKinds.ENTRY_DELETE
 import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
 import java.util.Properties
+import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.nameWithoutExtension
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
@@ -25,9 +28,15 @@ import kotlinx.coroutines.runInterruptible
 internal class SettingsStore(private val file: Path = defaultFile()) {
     var settings by mutableStateOf(Settings())
 
-    /** Why the file can't be read, for the user. */
+    /** Why a file can't be read, for the user. */
     var problem by mutableStateOf<String?>(null)
         private set
+
+    private val themeDirectory = file.resolveSibling("themes")
+    private var ownThemes by mutableStateOf(emptyMap<String, ColorTheme>())
+
+    /** By name. The user's own replace built-in ones with the same id. */
+    val themes by derivedStateOf { (builtInThemes + ownThemes).values.sortedBy { it.name.lowercase() } }
 
     /** What the file says, as far as we know. */
     private var saved = settings
@@ -50,25 +59,62 @@ internal class SettingsStore(private val file: Path = defaultFile()) {
         settings = Settings.from(properties::getProperty)
     }
 
-    /** Reads the file again, but keeps what has changed here since. */
+    /** Reads the files again, but keeps what has changed here since. */
     @Synchronized
     fun reload() {
+        val themeProblem = reloadThemes()
+        problem = reloadSettings() ?: themeProblem
+    }
+
+    /** Returns what went wrong, like [reloadThemes]. */
+    private fun reloadSettings(): String? {
         val table = try {
             read()
         } catch (e: IOException) {
-            problem = "Can't read the settings: $e"
-            return
+            return "Can't read the settings: $e"
         } catch (e: TomlException) {
-            problem = "Can't read the settings in $file: ${e.describe()}"
-            return
+            return "Can't read the settings in $file: ${e.describe()}"
         }
-        problem = null
         val changes = changes(settings)
         saved = Settings.from(table::text)
         settings = Settings.from { changes[it]?.toString() ?: table.text(it) }
+        return null
     }
 
-    /** Calls [reload] on the caller's thread whenever somebody changes the file. */
+    private fun reloadThemes(): String? {
+        var problem: String? = null
+        val themes = mutableMapOf<String, ColorTheme>()
+        for (path in themeFiles()) {
+            val id = path.nameWithoutExtension
+            fun fail(reason: String?) {
+                problem = "Can't read the theme in $path: $reason"
+                // It is probably still being edited.
+                ownThemes[id]?.let { themes[id] = it }
+            }
+            try {
+                themes[id] = ColorTheme.parse(id, Files.readString(path))
+            } catch (_: NoSuchFileException) {
+                // Deleted just now, or a link that leads nowhere.
+            } catch (e: IOException) {
+                fail(e.toString())
+            } catch (e: TomlException) {
+                fail(e.describe())
+            } catch (e: IllegalArgumentException) {
+                fail(e.message)
+            }
+        }
+        ownThemes = themes
+        return problem
+    }
+
+    private fun themeFiles(): List<Path> = try {
+        themeDirectory.listDirectoryEntries("*.toml").sorted()
+    } catch (_: IOException) {
+        // Most people have none.
+        emptyList()
+    }
+
+    /** Calls [reload] on the caller's thread whenever somebody changes the files. */
     suspend fun watch() {
         try {
             FileSystems.getDefault().newWatchService().use { service ->
@@ -92,11 +138,12 @@ internal class SettingsStore(private val file: Path = defaultFile()) {
         }
     }
 
-    /** Where the file is, and where it really is if it is a link. */
+    /** Where the files are, and where they really are if they are links. */
     private fun directories(): Set<Path> {
         val parent = file.toAbsolutePath().parent
         Files.createDirectories(parent)
-        return setOfNotNull(parent, if (Files.exists(file)) file.toRealPath().parent else null)
+        val links = themeFiles().plusElement(file).filter(Files::exists).map { it.toRealPath().parent }
+        return setOfNotNull(parent, themeDirectory.takeIf(Files::isDirectory)) + links
     }
 
     /** Writes the settings if they have changed, and leaves everything else in the file as it is. */
@@ -166,7 +213,7 @@ private fun TomlException.describe(): String? = when {
     else -> "$rawMessage in line ${lineNumber + 1}"
 }
 
-private fun TomlTable.text(key: String): String? = get(key)?.takeIf { it.isPrimitive }?.asPrimitive()?.asString()
+internal fun TomlTable.text(key: String): String? = get(key)?.takeIf { it.isPrimitive }?.asPrimitive()?.asString()
 
 /** Like `put`, but keeps the comments. */
 private fun TomlTable.replace(key: String, value: Any) {

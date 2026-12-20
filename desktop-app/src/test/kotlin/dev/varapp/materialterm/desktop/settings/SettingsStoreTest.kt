@@ -6,6 +6,7 @@ import dev.varapp.materialterm.core.CursorShape
 import dev.varapp.materialterm.core.CursorStyle
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.createDirectories
 import kotlin.io.path.createDirectory
 import kotlin.io.path.createSymbolicLinkPointingTo
 import kotlin.io.path.deleteExisting
@@ -32,7 +33,8 @@ class SettingsStoreTest {
     private val file = directory.resolve("new/settings.toml")
     private val changed = Settings(
         Theme.Dark,
-        hasCustomColors = true,
+        ColorSource.Custom,
+        "my-theme",
         CustomColors(0x5A2F7B, 0x00FF09, Variant.CMF, contrast = -50, SpecVersion.SPEC_2021),
         "Fönt = Mono",
         20,
@@ -138,6 +140,59 @@ class SettingsStoreTest {
         store.save()
         file.resolveSibling("settings.properties").deleteExisting()
         assertEquals(expected, SettingsStore(file).settings)
+    }
+
+    @Test
+    fun understandsTheColorsOfEarlierVersions() {
+        file.parent.createDirectory()
+        file.writeText("colors.custom = true")
+        val store = SettingsStore(file)
+        assertEquals(ColorSource.Custom, store.settings.colorSource)
+        store.settings = store.settings.copy(colorSource = ColorSource.Material)
+        store.save()
+        assertEquals(ColorSource.Material, SettingsStore(file).settings.colorSource)
+    }
+
+    private fun theme(name: String) =
+        "name = \"$name\"\n[dark]\nforeground = \"#FFFFFF\"\nbackground = \"#000000\"\nansi = [${"\"#112233\",".repeat(16)}]"
+
+    @Test
+    fun readsThemes() {
+        val themes = file.resolveSibling("themes").createDirectories()
+        themes.resolve("mine.toml").writeText(theme("Mine"))
+        themes.resolve("nord.toml").writeText(theme("My Nord"))
+        themes.resolve("notes.txt").writeText("Not a theme")
+        val store = SettingsStore(file)
+        assertNull(store.problem)
+        assertEquals(builtInThemes.size + 1, store.themes.size)
+        assertEquals("Mine", store.themes.find { it.id == "mine" }?.name)
+        assertEquals("My Nord", store.themes.find { it.id == "nord" }?.name)
+
+        // Keeps what it had while somebody is editing it.
+        themes.resolve("mine.toml").writeText("name = \"Broken\"")
+        store.reload()
+        assertTrue("mine.toml" in store.problem.orEmpty(), store.problem)
+        assertEquals("Mine", store.themes.find { it.id == "mine" }?.name)
+
+        themes.resolve("mine.toml").deleteExisting()
+        store.reload()
+        assertNull(store.problem)
+        assertNull(store.themes.find { it.id == "mine" })
+    }
+
+    @Test
+    fun noticesNewThemes() = runBlocking {
+        val store = SettingsStore(file)
+        suspend fun waitForName(name: String) = withTimeout(20_000) { while (store.themes.none { it.name == name }) delay(10) }
+        val watching = launch { store.watch() }
+        // So that it is watching already.
+        delay(200)
+        val theme = file.resolveSibling("themes").createDirectories().resolve("mine.toml")
+        theme.writeText(theme("First"))
+        waitForName("First")
+        theme.writeText(theme("Second"))
+        waitForName("Second")
+        watching.cancelAndJoin()
     }
 
     @Test

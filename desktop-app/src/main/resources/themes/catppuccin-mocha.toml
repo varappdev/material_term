@@ -1,0 +1,13 @@
+name = "Catppuccin Mocha"
+fallback = "catppuccin-latte"
+
+[dark]
+foreground = "#CDD6F4"
+background = "#1E1E2E"
+accent = "#CBA6F7"
+cursor = "#F5E0DC"
+selection = "#353749"
+ansi = [
+    "#45475A", "#F38BA8", "#A6E3A1", "#F9E2AF", "#89B4FA", "#F5C2E7", "#94E2D5", "#A6ADC8",
+    "#585B70", "#F37799", "#89D88B", "#EBD391", "#74A8FC", "#F2AEDE", "#6BD7CA", "#BAC2DE",
+]

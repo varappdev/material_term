@@ -1,0 +1,13 @@
+name = "Tokyo Night Storm"
+fallback = "tokyo-night"
+
+[dark]
+foreground = "#C0CAF5"
+background = "#24283B"
+accent = "#7AA2F7"
+cursor = "#C0CAF5"
+selection = "#364A82"
+ansi = [
+    "#1D202F", "#F7768E", "#9ECE6A", "#E0AF68", "#7AA2F7", "#BB9AF7", "#7DCFFF", "#A9B1D6",
+    "#4E5575", "#FF899D", "#9FE044", "#FABA4A", "#8DB0FF", "#C7A9FF", "#A4DAFF", "#C0CAF5",
+]

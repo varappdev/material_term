@@ -1,0 +1,23 @@
+name = "Gruvbox"
+
+[dark]
+foreground = "#EBDBB2"
+background = "#282828"
+accent = "#FE8019"
+cursor = "#EBDBB2"
+selection = "#665C54"
+ansi = [
+    "#282828", "#CC241D", "#98971A", "#D79921", "#458588", "#B16286", "#689D6A", "#A89984",
+    "#928374", "#FB4934", "#B8BB26", "#FABD2F", "#83A598", "#D3869B", "#8EC07C", "#EBDBB2",
+]
+
+[light]
+foreground = "#3C3836"
+background = "#FBF1C7"
+accent = "#AF3A03"
+cursor = "#3C3836"
+selection = "#D5C4A1"
+ansi = [
+    "#FBF1C7", "#CC241D", "#98971A", "#D79921", "#458588", "#B16286", "#689D6A", "#7C6F64",
+    "#928374", "#9D0006", "#79740E", "#B57614", "#076678", "#8F3F71", "#427B58", "#3C3836",
+]

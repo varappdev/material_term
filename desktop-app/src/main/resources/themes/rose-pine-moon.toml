@@ -1,0 +1,13 @@
+name = "Rosé Pine Moon"
+fallback = "rose-pine"
+
+[dark]
+foreground = "#E0DEF4"
+background = "#232136"
+accent = "#EA9A97"
+cursor = "#E0DEF4"
+selection = "#44415A"
+ansi = [
+    "#393552", "#EB6F92", "#3E8FB0", "#F6C177", "#9CCFD8", "#C4A7E7", "#EA9A97", "#E0DEF4",
+    "#6E6A86", "#EB6F92", "#3E8FB0", "#F6C177", "#9CCFD8", "#C4A7E7", "#EA9A97", "#E0DEF4",
+]

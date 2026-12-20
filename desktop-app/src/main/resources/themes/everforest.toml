@@ -1,0 +1,23 @@
+name = "Everforest"
+
+[dark]
+foreground = "#D3C6AA"
+background = "#2D353B"
+accent = "#A7C080"
+cursor = "#D3C6AA"
+selection = "#543A48"
+ansi = [
+    "#475258", "#E67E80", "#A7C080", "#DBBC7F", "#7FBBB3", "#D699B6", "#83C092", "#D3C6AA",
+    "#475258", "#E67E80", "#A7C080", "#DBBC7F", "#7FBBB3", "#D699B6", "#83C092", "#D3C6AA",
+]
+
+[light]
+foreground = "#5C6A72"
+background = "#FDF6E3"
+accent = "#8DA101"
+cursor = "#5C6A72"
+selection = "#EAEDC8"
+ansi = [
+    "#5C6A72", "#F85552", "#8DA101", "#DFA000", "#3A94C5", "#DF69BA", "#35A77C", "#DFDDC8",
+    "#5C6A72", "#F85552", "#8DA101", "#DFA000", "#3A94C5", "#DF69BA", "#35A77C", "#DFDDC8",
+]

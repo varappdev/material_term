@@ -1,0 +1,13 @@
+name = "Catppuccin Frappé"
+fallback = "catppuccin-latte"
+
+[dark]
+foreground = "#C6D0F5"
+background = "#303446"
+accent = "#CA9EE6"
+cursor = "#F2D5CF"
+selection = "#44495D"
+ansi = [
+    "#51576D", "#E78284", "#A6D189", "#E5C890", "#8CAAEE", "#F4B8E4", "#81C8BE", "#A5ADCE",
+    "#626880", "#E67172", "#8EC772", "#D9BA73", "#7B9EF0", "#F2A4DB", "#5ABFB5", "#B5BFE2",
+]

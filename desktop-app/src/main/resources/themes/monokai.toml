@@ -1,0 +1,13 @@
+name = "Monokai"
+fallback = "monokai-pro"
+
+[dark]
+foreground = "#FDFFF1"
+background = "#272822"
+accent = "#F92672"
+cursor = "#C0C1B5"
+selection = "#57584F"
+ansi = [
+    "#272822", "#F92672", "#A6E22E", "#E6DB74", "#FD971F", "#AE81FF", "#66D9EF", "#FDFFF1",
+    "#6E7066", "#F92672", "#A6E22E", "#E6DB74", "#FD971F", "#AE81FF", "#66D9EF", "#FDFFF1",
+]

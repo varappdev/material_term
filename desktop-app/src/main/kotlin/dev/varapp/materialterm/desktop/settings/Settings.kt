@@ -5,10 +5,15 @@ import dev.varapp.materialterm.core.CursorStyle
 
 internal enum class Theme { System, Light, Dark }
 
+/** What the colours come from: Material's standard ones, a [ColorTheme], or [CustomColors]. */
+internal enum class ColorSource { Material, Theme, Custom }
+
 internal data class Settings(
     val theme: Theme = Theme.System,
-    /** Whether [colors] replace the standard ones of Material. */
-    val hasCustomColors: Boolean = false,
+    val colorSource: ColorSource = ColorSource.Material,
+    /** The [ColorTheme.id] for [ColorSource.Theme]. */
+    val colorTheme: String = "catppuccin-mocha",
+    /** For [ColorSource.Custom]. */
     val colors: CustomColors = CustomColors(),
     /** Null to pick one that is installed. */
     val fontFamily: String? = null,
@@ -25,7 +30,8 @@ internal data class Settings(
     fun toMap(): Map<String, Any> = mapOf(
         "theme" to theme.name.lowercase(),
         "bell" to bell,
-        "colors.custom" to hasCustomColors,
+        "colors.source" to colorSource.name.lowercase(),
+        "colors.theme" to colorTheme,
         "colors.seed" to colors.seed.toHexColor(),
         "colors.seed2" to colors.secondSeed.toHexColor(),
         "colors.style" to colors.style.name.lowercase(),
@@ -53,7 +59,11 @@ internal data class Settings(
             fun text(key: String) = value(key)?.trim()?.ifEmpty { null }
             return Settings(
                 theme = text("theme").toEnum(default.theme),
-                hasCustomColors = text("colors.custom")?.toBooleanStrictOrNull() ?: default.hasCustomColors,
+                colorSource = text("colors.source").toEnum(
+                    // What earlier versions wrote.
+                    if (text("colors.custom") == "true") ColorSource.Custom else default.colorSource,
+                ),
+                colorTheme = text("colors.theme") ?: default.colorTheme,
                 colors = CustomColors(
                     seed = text("colors.seed")?.parseHexColor() ?: default.colors.seed,
                     secondSeed = text("colors.seed2")?.parseHexColor() ?: default.colors.secondSeed,

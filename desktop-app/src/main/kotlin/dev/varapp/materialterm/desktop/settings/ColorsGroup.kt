@@ -49,18 +49,28 @@ import java.awt.datatransfer.StringSelection
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun ColorsGroup(settings: Settings, onChange: (Settings) -> Unit) {
+internal fun ColorsGroup(settings: Settings, themes: List<ColorTheme>, isDark: Boolean, onChange: (Settings) -> Unit) {
     val colors = settings.colors
-    fun change(colors: CustomColors) = onChange(settings.copy(hasCustomColors = true, colors = colors))
+    fun change(colors: CustomColors) = onChange(settings.copy(colorSource = ColorSource.Custom, colors = colors))
 
     // How many there are decides on their shapes.
     val items = buildList<@Composable (ListItemShapes) -> Unit> {
         add { shapes ->
-            Choice("Made from", listOf(false, true), settings.hasCustomColors, { if (it) "Your own" else "Material" }, shapes) {
-                onChange(settings.copy(hasCustomColors = it))
+            Choice("Made from", ColorSource.entries, settings.colorSource, ColorSource::label, shapes) {
+                onChange(settings.copy(colorSource = it))
             }
         }
-        if (settings.hasCustomColors) {
+        if (settings.colorSource == ColorSource.Theme) {
+            add { shapes ->
+                val names = themes.associate { it.id to it.name }
+                val options = themes.filter { it.has(isDark) }.map { it.id }
+                val shown = themes.closest(settings.colorTheme, isDark)?.id ?: settings.colorTheme
+                Menu("Colour theme", options, shown, { names[it] ?: "$it (not found)" }, shapes) {
+                    onChange(settings.copy(colorTheme = it))
+                }
+            }
+        }
+        if (settings.colorSource == ColorSource.Custom) {
             add { shapes -> Seed("Colour", colors.seed, shapes) { change(colors.copy(seed = it)) } }
             if (colors.style == Variant.CMF) {
                 add { shapes -> Seed("Second colour", colors.secondSeed, shapes) { change(colors.copy(secondSeed = it)) } }
@@ -77,7 +87,7 @@ internal fun ColorsGroup(settings: Settings, onChange: (Settings) -> Unit) {
                 }
             }
         }
-        add { shapes -> AndroidTheme(colors, shapes, ::change) }
+        if (settings.colorSource != ColorSource.Theme) add { shapes -> AndroidTheme(colors, shapes, ::change) }
     }
     Group("Colours") { items.forEachIndexed { index, item -> item(position(index, items.size)) } }
 }
@@ -154,6 +164,12 @@ private fun AndroidTheme(colors: CustomColors, shapes: ListItemShapes, onChange:
 }
 
 private const val ANDROID_COMMAND = "adb shell settings get secure theme_customization_overlay_packages"
+
+private val ColorSource.label get() = when (this) {
+    ColorSource.Material -> "Material"
+    ColorSource.Theme -> "Theme"
+    ColorSource.Custom -> "Your own"
+}
 
 private val SPECS = listOf(SpecVersion.SPEC_2021, SpecVersion.SPEC_2025)
 

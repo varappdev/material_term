@@ -1,0 +1,23 @@
+name = "Tokyo Night"
+
+[dark]
+foreground = "#C0CAF5"
+background = "#1A1B26"
+accent = "#7AA2F7"
+cursor = "#C0CAF5"
+selection = "#283457"
+ansi = [
+    "#15161E", "#F7768E", "#9ECE6A", "#E0AF68", "#7AA2F7", "#BB9AF7", "#7DCFFF", "#A9B1D6",
+    "#414868", "#FF899D", "#9FE044", "#FABA4A", "#8DB0FF", "#C7A9FF", "#A4DAFF", "#C0CAF5",
+]
+
+[light]
+foreground = "#3760BF"
+background = "#E1E2E7"
+accent = "#2E7DE9"
+cursor = "#3760BF"
+selection = "#B7C1E3"
+ansi = [
+    "#E9E9ED", "#F52A65", "#587539", "#8C6C3E", "#2E7DE9", "#9854F1", "#007197", "#6172B0",
+    "#A1A6C5", "#FF4774", "#5C8524", "#A27629", "#358AFF", "#A463FF", "#007EA8", "#3760BF",
+]

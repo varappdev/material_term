@@ -86,22 +86,59 @@ size = 14
 
 A `settings.properties` of an earlier version is taken over once, and not used after that.
 
-The colours are the standard ones of Material 3, or made from a colour, style and contrast of your own. To have those of
-an Android device, copy what this prints and choose "Paste JSON" in the settings:
+The colours are the standard ones of Material 3, those of a theme, or made from a colour, style and contrast of your
+own. To have those of an Android device, copy what this prints and choose "Paste JSON" in the settings:
 
 ```sh
 adb shell settings get secure theme_customization_overlay_packages
 ```
 
 It doesn't include the contrast. Devices older than Material 3 Expressive look the same with "Material 3" as the version.
-The 16 colours that programs choose from stay as they are.
+The 16 colours that programs choose from stay as they are, except with a theme.
+
+### Colour themes
+
+Ayu, Catppuccin, Dracula, Everforest, GitHub, Gruvbox, Kanagawa, Monokai, Nord, One Dark/Light, Rosé Pine, Solarized and
+Tokyo Night are built in, some of them in several versions. Choose "Theme" under "Colours", or set it in the file:
+
+```toml
+[colors]
+source = "theme"
+theme = "gruvbox"
+```
+
+Many have dark and light colours, and `theme = "dark"` at the top of the settings chooses as usual. The menu only
+offers those that have the colours for it, so Catppuccin Latte is missing while it is dark, and Nord while it is light.
+If one of them is chosen already, its fallback stands in until the mode changes back: Latte for Mocha, for example.
+
+To add your own, save it as `themes/my-theme.toml` next to `settings.toml`. It is then called `my-theme` in the settings,
+and shows up in the menu as soon as it is saved, and so do changes to it. One with the name of a built-in theme
+replaces it. [Theirs](desktop-app/src/main/resources/themes) are the same kind of file, and good to start from:
+
+```toml
+name = "My Theme"           # in the menu; optional
+fallback = "gruvbox"        # if it is only dark or only light; optional, and otherwise the most similar theme
+
+[dark]                      # or [light], or both
+foreground = "#CDD6F4"
+background = "#1E1E2E"
+accent = "#CBA6F7"          # for the settings and the like; optional, like the next two
+cursor = "#F5E0DC"
+selection = "#353749"       # behind text that keeps its colour
+ansi = [                    # black, red, green, yellow, blue, magenta, cyan, white, and then the bright ones
+    "#45475A", "#F38BA8", "#A6E3A1", "#F9E2AF", "#89B4FA", "#F5C2E7", "#94E2D5", "#A6ADC8",
+    "#585B70", "#F37799", "#89D88B", "#EBD391", "#74A8FC", "#F2AEDE", "#6BD7CA", "#BAC2DE",
+]
+```
+
+### Other settings
 
 The opacity leaves text and the backgrounds that programs choose as they are. It needs a desktop that can show
 transparent windows, which on X11 takes a compositor.
 
 Ligatures show if the font has them, except across two colours and under the cursor.
 
-They are made with Material 3 Expressive, which is why the project uses an alpha version of Compose.
+The settings are made with Material 3 Expressive, which is why the project uses an alpha version of Compose.
 
 ## Shell integration
 
