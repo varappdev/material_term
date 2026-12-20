@@ -7,6 +7,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -124,6 +127,7 @@ class TerminalTest {
 
     private fun terminalTest(
         backgroundOpacity: Float = 1f,
+        backgroundColor: (Color) -> Color = { it },
         imageBitmap: (TerminalImage) -> ImageBitmap = ::defaultImageBitmap,
         block: Scope.() -> Unit,
     ) = runComposeUiTest {
@@ -136,6 +140,7 @@ class TerminalTest {
                         session,
                         Modifier.size(400.dp, 200.dp).testTag("terminal"),
                         backgroundOpacity = backgroundOpacity,
+                        backgroundColor = backgroundColor,
                         primarySelection = primarySelection,
                         onOpenLink = { opened += it },
                         imageBitmap = imageBitmap,
@@ -355,6 +360,21 @@ class TerminalTest {
         // Half of the red that is behind the terminal.
         val background = color(palette.background)
         assertTrue(abs(at(2).red - (1 + background.red) / 2) < 0.02f && abs(at(2).blue - background.blue / 2) < 0.02f, "${at(2)}")
+    }
+
+    @Test
+    fun drawsAnotherDefaultBackground() {
+        val own = Color(0xFF000000.toInt() or TerminalPalette.Dark.background)
+        var instead by mutableStateOf(Color.Green)
+        terminalTest(backgroundColor = { if (it == own) instead else it }) {
+            show("\u001B[?25l\u001B[41m \u001B[m .", "  .")
+            fun at(column: Int) =
+                terminal.captureToImage().toPixelMap()[((column + 0.5f) * cellWidth).toInt(), (cellHeight / 2).toInt()]
+            assertEquals(Color(0xFF000000.toInt() or TerminalPalette.Dark.indexed[1]), at(0))
+            assertEquals(Color.Green, at(1))
+            instead = Color.Blue
+            assertEquals(Color.Blue, at(1))
+        }
     }
 
     @Test

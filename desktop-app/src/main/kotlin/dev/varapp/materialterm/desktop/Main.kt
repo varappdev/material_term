@@ -113,7 +113,8 @@ private fun WindowScope.App(command: List<String>) {
         if (!showsSettings) terminalFocus.requestFocus()
     }
 
-    MaterialExpressiveTheme(colors) {
+    val shownColors = fadingColorScheme(colors)
+    MaterialExpressiveTheme(shownColors.value) {
         // Stands out from the windows behind it, where nothing else draws its edges.
         val border = if (needsTitleBar && !isMaximised) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
         val shortcuts = Modifier.onPreviewKeyEvent { event ->
@@ -139,6 +140,8 @@ private fun WindowScope.App(command: List<String>) {
                         fontFamily = font,
                         fontSize = settings.fontSize.sp,
                         backgroundOpacity = opacity,
+                        // Programs can choose another one, which doesn't fade.
+                        backgroundColor = { if (it == colors.surface) shownColors.value.surface else it },
                         focusRequester = terminalFocus,
                         primarySelection = primarySelection,
                         onOpenLink = { scope.launch(Dispatchers.IO) { openLink(it) } },

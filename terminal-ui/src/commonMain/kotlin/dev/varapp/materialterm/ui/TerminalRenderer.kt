@@ -76,6 +76,7 @@ internal class TerminalRenderer(
         isFocused: Boolean,
         showCursor: Boolean,
         backgroundOpacity: Float,
+        backgroundColor: (Color) -> Color,
     ) {
         if (frame.palette != palette || frame.isReversed != isReversed) {
             rows.clear()
@@ -92,7 +93,7 @@ internal class TerminalRenderer(
         }
         val colors = cachedColors!!
         val hasImages = frame.images.isNotEmpty()
-        drawRect(colors.defaultBackground, alpha = backgroundOpacity)
+        drawRect(backgroundColor(colors.defaultBackground), alpha = backgroundOpacity)
         if (hasImages) drawImages(frame, ImageLayer.BelowBackground)
 
         val lines = frame.lines

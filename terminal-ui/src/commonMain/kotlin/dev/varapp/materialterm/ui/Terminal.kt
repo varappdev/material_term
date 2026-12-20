@@ -76,7 +76,9 @@ interface PrimarySelection {
  * The colours come from the palette of the session. [fontFamily] should be monospaced. [onOpenLink] gets the
  * address when the user clicks a link while holding Ctrl. It starts with `http:`, `https:`, `mailto:` or `file:`.
  * [primarySelection] is for systems that have one. [backgroundOpacity], from 0 to 1, lets what is behind this show
- * through. Text stays opaque, and so do backgrounds that programs choose.
+ * through. Text stays opaque, and so do backgrounds that programs choose. [backgroundColor] gets the default
+ * background and returns what to draw for it, for example on the way there from another one. It is called while
+ * drawing, so a state that it reads only draws the terminal again.
  */
 @Composable
 fun Terminal(
@@ -85,6 +87,7 @@ fun Terminal(
     fontFamily: FontFamily = FontFamily.Monospace,
     fontSize: TextUnit = 14.sp,
     backgroundOpacity: Float = 1f,
+    backgroundColor: (Color) -> Color = { it },
     focusRequester: FocusRequester = remember { FocusRequester() },
     primarySelection: PrimarySelection? = null,
     onOpenLink: (String) -> Unit = LocalUriHandler.current::openUri,
@@ -173,7 +176,8 @@ fun Terminal(
     ) {
         Spacer(
             Modifier.fillMaxSize().drawBehind {
-                with(renderer) { draw(frame.value, selection, hoveredLink, isFocused, isCursorOn || !isFocused, backgroundOpacity) }
+                val showCursor = isCursorOn || !isFocused
+                with(renderer) { draw(frame.value, selection, hoveredLink, isFocused, showCursor, backgroundOpacity, backgroundColor) }
             },
         )
         InputField(

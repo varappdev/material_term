@@ -60,7 +60,7 @@ them, and so does the gear in the title bar where there is one. They are kept in
 `~/.config/material-term/settings.toml` on Linux, in `~/Library/Application Support/material-term` on macOS
 and in `%APPDATA%\material-term` on Windows. Changes to the file show as soon as
 it is saved, and a mistake in it shows at the bottom of the window. The settings pane only writes what you change there,
-and keeps your comments, but it sorts the keys.
+and keeps your comments, but it sorts the keys. New colours fade in, except for text.
 
 ```toml
 theme = "dark"
