@@ -2,10 +2,10 @@ package dev.varapp.materialterm.core
 
 /** The numbers of a control sequence. Those after a colon belong to the one before them. */
 internal class CsiParameters {
-    private val values = IntArray(MAX)
-    private val isSub = BooleanArray(MAX)
+    internal val values = IntArray(MAX)
+    internal val isSub = BooleanArray(MAX)
     var count = 0
-        private set
+        internal set
 
     /** The number at [index], or [default] if it is missing or 0. */
     fun get(index: Int, default: Int = 0): Int =
@@ -34,7 +34,7 @@ internal class CsiParameters {
         count++
     }
 
-    private companion object {
+    internal companion object {
         const val MAX = 32
     }
 }
@@ -80,23 +80,155 @@ internal class VtParser(private val handler: VtHandler) {
     fun feed(bytes: ByteArray, length: Int = bytes.size) {
         var index = 0
         while (index < length) {
-            while (state == State.Apc && index < length) {
-                index = addData(bytes, index, length)
-                if (index < length) decode(bytes[index++].toInt() and 0xFF)
+            if (remainingBytes != 0) {
+                decode(bytes[index++].toInt() and 0xFF)
+                continue
             }
-            index = decode(bytes, index, length)
+            index = when (state) {
+                State.Ground -> feedGround(bytes, index, length)
+                State.Csi -> if (intermediate == null) feedCsi(bytes, index, length) else {
+                    decode(bytes[index].toInt() and 0xFF)
+                    index + 1
+                }
+                State.Apc -> {
+                    val next = addData(bytes, index, length)
+                    if (next < length) {
+                        decode(bytes[next].toInt() and 0xFF)
+                        next + 1
+                    } else {
+                        next
+                    }
+                }
+                else -> {
+                    decode(bytes[index].toInt() and 0xFF)
+                    index + 1
+                }
+            }
         }
     }
 
-    /** Stops where an APC begins. Returns where that is. */
-    private fun decode(bytes: ByteArray, start: Int, length: Int): Int {
-        for (index in start until length) {
-            val byte = bytes[index].toInt() and 0xFF
-            decode(byte)
-            // An APC starts with this. Looking at the state after every byte costs a tenth of the speed.
-            if (byte == '_'.code && state == State.Apc) return index + 1
+    /** Runs plain text, C0 controls and 2- or 3-byte UTF-8 directly until a sequence starts. */
+    private fun feedGround(bytes: ByteArray, start: Int, length: Int): Int {
+        var index = start
+        while (index < length) {
+            val b = bytes[index].toInt()
+            if (b >= 0x20) {
+                if (b != 0x7F) handler.print(b)
+                index++
+            } else if (b == 0x1B) {
+                if (index + 1 < length) {
+                    val next = bytes[index + 1].toInt()
+                    if (next == '['.code) {
+                        enter(State.Csi)
+                        return index + 2
+                    }
+                    if (next == '_'.code) {
+                        enter(State.Apc)
+                        dataSize = 0
+                        return index + 2
+                    }
+                }
+                enter(State.Escape)
+                return index + 1
+            } else if (b >= 0) {
+                if (b != 0x18 && b != 0x1A) handler.control(b)
+                index++
+            } else {
+                val u = b and 0xFF
+                if (u in 0xE0..0xEF && index + 2 < length) {
+                    val b1 = bytes[index + 1].toInt()
+                    val b2 = bytes[index + 2].toInt()
+                    if ((b1 and 0xC0) == 0x80 && (b2 and 0xC0) == 0x80) {
+                        val cp = ((u and 0x0F) shl 12) or ((b1 and 0x3F) shl 6) or (b2 and 0x3F)
+                        index += 3
+                        handler.print(if (cp >= 0x800 && cp !in 0xD800..0xDFFF) cp else REPLACEMENT)
+                        continue
+                    }
+                } else if (u in 0xC2..0xDF && index + 1 < length) {
+                    val b1 = bytes[index + 1].toInt()
+                    if ((b1 and 0xC0) == 0x80) {
+                        val cp = ((u and 0x1F) shl 6) or (b1 and 0x3F)
+                        index += 2
+                        if (cp >= 0xA0) handler.print(cp)
+                        continue
+                    }
+                }
+                decode(u)
+                return index + 1
+            }
         }
-        return length
+        return index
+    }
+
+    /** Parses numeric CSI sequences without per-byte UTF-8 or state dispatch. */
+    private fun feedCsi(bytes: ByteArray, start: Int, length: Int): Int {
+        var index = start
+        val params = parameters
+        val values = params.values
+        val isSub = params.isSub
+        var count = params.count
+        var current = if (count > 0) values[count - 1] else 0
+        while (index < length) {
+            val b = bytes[index].toInt()
+            if (b in '0'.code..'9'.code) {
+                if (count == 0) {
+                    isSub[0] = false
+                    count = 1
+                    current = b - '0'.code
+                } else {
+                    val next = current * 10 + (b - '0'.code)
+                    current = if (next > 99_999) 99_999 else next
+                }
+                index++
+            } else if (b == ';'.code) {
+                if (count == 0) {
+                    values[0] = 0
+                    isSub[0] = false
+                    values[1] = 0
+                    isSub[1] = false
+                    count = 2
+                    current = 0
+                } else if (count < CsiParameters.MAX) {
+                    values[count - 1] = current
+                    isSub[count] = false
+                    count++
+                    current = 0
+                }
+                index++
+            } else if (b in 0x40..0x7E) {
+                if (count > 0) values[count - 1] = current
+                params.count = count
+                state = State.Ground
+                handler.csi(prefix, params, null, b.toChar())
+                return index + 1
+            } else if (b == ':'.code) {
+                if (count == 0) {
+                    values[0] = 0
+                    isSub[0] = false
+                    values[1] = 0
+                    isSub[1] = true
+                    count = 2
+                    current = 0
+                } else if (count < CsiParameters.MAX) {
+                    values[count - 1] = current
+                    isSub[count] = true
+                    count++
+                    current = 0
+                }
+                index++
+            } else if (b in '<'.code..'?'.code && count == 0 && prefix == null) {
+                prefix = b.toChar()
+                index++
+            } else {
+                if (count > 0) values[count - 1] = current
+                params.count = count
+                decode(b and 0xFF)
+                return index + 1
+            }
+        }
+        if (count > 0) values[count - 1] = current
+        params.count = count
+        return index
     }
 
     /** Takes everything until the next control character at once. Returns where that is. */
@@ -238,11 +370,17 @@ internal class VtParser(private val handler: VtHandler) {
     }
 
     private fun finishString() {
-        val text = string.toString()
-        string.clear()
         when (state) {
-            State.Osc -> handler.osc(text)
-            State.Dcs -> handler.dcs(text)
+            State.Osc -> {
+                val text = string.toString()
+                string.clear()
+                handler.osc(text)
+            }
+            State.Dcs -> {
+                val text = string.toString()
+                string.clear()
+                handler.dcs(text)
+            }
             State.Apc -> handler.apc(data, dataSize)
             else -> {}
         }

@@ -38,7 +38,7 @@ internal class GraphicsCommand private constructor(private val values: LongArray
                     if (index - valueStart != 1 || bytes[valueStart] <= 0) return null
                     bytes[valueStart].toLong()
                 } else {
-                    val number = bytes.decodeToString(valueStart, index).toLongOrNull() ?: return null
+                    val number = parseLong(bytes, valueStart, index) ?: return null
                     val range = if (key in SIGNED) Int.MIN_VALUE.toLong()..Int.MAX_VALUE else 0L..0xFFFFFFFF
                     if (number !in range) return null
                     number
@@ -47,6 +47,29 @@ internal class GraphicsCommand private constructor(private val values: LongArray
                 given[key.code] = true
             }
             return GraphicsCommand(values, given, minOf(index + 1, end))
+        }
+
+        private fun parseLong(bytes: ByteArray, start: Int, end: Int): Long? {
+            if (start >= end) return null
+            var index = start
+            var negative = false
+            val first = bytes[index].toInt()
+            if (first == '-'.code) {
+                negative = true
+                index++
+            } else if (first == '+'.code) {
+                index++
+            }
+            if (index >= end) return null
+            var result = 0L
+            while (index < end) {
+                val digit = bytes[index++].toInt() - '0'.code
+                if (digit !in 0..9) return null
+                // Fits signed 32-bit or unsigned 32-bit with room to spare.
+                if (result > 0xFFFFFFFFL) return null
+                result = result * 10 + digit
+            }
+            return if (negative) -result else result
         }
     }
 }

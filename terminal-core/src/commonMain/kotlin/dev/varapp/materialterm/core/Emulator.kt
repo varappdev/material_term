@@ -87,6 +87,7 @@ internal class Emulator(
     /** Whether G0 and G1 are the line drawing characters of DEC instead of ASCII. */
     private var lineDrawing = BooleanArray(2)
     private var charset = 0
+    private var isLineDrawing = false
     private var lastPrinted = 0
 
     private var autoWrap = true
@@ -145,7 +146,11 @@ internal class Emulator(
             } else {
                 null
             },
-            images = screen.graphics.visible(topLine, site(), lines, ImageColors(palette, reversed)),
+            images = if (screen.graphics.hasImages) {
+                screen.graphics.visible(topLine, site(), lines, ImageColors(palette, reversed))
+            } else {
+                emptyList()
+            },
             palette = palette,
             isReversed = reversed,
             isAlternateScreen = screen === alternateScreen,
@@ -256,7 +261,7 @@ internal class Emulator(
     // Text
 
     override fun print(codePoint: Int) {
-        val character = if (lineDrawing[charset] && codePoint in 0x60..0x7E) DEC_GRAPHICS[codePoint - 0x60].code else codePoint
+        val character = if (isLineDrawing && codePoint in 0x60..0x7E) DEC_GRAPHICS[codePoint - 0x60].code else codePoint
         val width = cellWidth(character)
         if (width == 0) {
             val target = if (wrapPending) column else column - 1
@@ -300,8 +305,14 @@ internal class Emulator(
                 wrapPending = false
             }
             0x0D -> moveTo(row, 0)
-            0x0E -> charset = 1
-            0x0F -> charset = 0
+            0x0E -> {
+                charset = 1
+                isLineDrawing = lineDrawing[1]
+            }
+            0x0F -> {
+                charset = 0
+                isLineDrawing = lineDrawing[0]
+            }
         }
     }
 
@@ -367,8 +378,14 @@ internal class Emulator(
                 'M' -> reverseIndex()
                 'c' -> reset()
             }
-            '(' -> lineDrawing[0] = final == '0'
-            ')' -> lineDrawing[1] = final == '0'
+            '(' -> {
+                lineDrawing[0] = final == '0'
+                isLineDrawing = lineDrawing[charset]
+            }
+            ')' -> {
+                lineDrawing[1] = final == '0'
+                isLineDrawing = lineDrawing[charset]
+            }
             '#' -> if (final == '8') {
                 for (row in 0 until rows) {
                     screen[row].wrapped = false
@@ -395,6 +412,7 @@ internal class Emulator(
         originMode = saved?.originMode ?: false
         lineDrawing = saved?.lineDrawing?.copyOf() ?: BooleanArray(2)
         charset = saved?.charset ?: 0
+        isLineDrawing = lineDrawing[charset]
         moveTo(saved?.position?.row ?: 0, saved?.position?.column ?: 0)
         wrapPending = saved?.wrapPending ?: false
     }
@@ -438,6 +456,7 @@ internal class Emulator(
         cursorVisible = true
         lineDrawing = BooleanArray(2)
         charset = 0
+        isLineDrawing = false
     }
 
     private fun switchScreen(alternate: Boolean) {
@@ -653,10 +672,15 @@ internal class Emulator(
                 in 90..97 -> style = style.withForeground(TerminalColor.indexed(code - 82))
                 in 100..107 -> style = style.withBackground(TerminalColor.indexed(code - 92))
                 38, 48, 58 -> {
-                    val color = extendedColor(parameters, index + 1)
-                    if (color != null && code == 38) style = style.withForeground(color)
-                    if (color != null && code == 48) style = style.withBackground(color)
-                    if (color != null && code == 58) underlineColor = color
+                    val colorBits = extendedColorBits(parameters, index + 1)
+                    if (colorBits >= 0) {
+                        val color = TerminalColor(colorBits)
+                        when (code) {
+                            38 -> style = style.withForeground(color)
+                            48 -> style = style.withBackground(color)
+                            else -> underlineColor = color
+                        }
+                    }
                     if (!parameters.isSub(index + 1)) index += if (parameters.get(index + 1) == 2) 4 else 2
                 }
             }
@@ -665,15 +689,17 @@ internal class Emulator(
         }
     }
 
-    /** Reads `5;n` or `2;r;g;b`. With colons there may be a colour space before the red. */
-    private fun extendedColor(parameters: CsiParameters, start: Int): TerminalColor? = when (parameters.get(start)) {
-        5 -> TerminalColor.indexed(parameters.get(start + 1))
+    /** Reads `5;n` or `2;r;g;b` as [TerminalColor.bits], or -1 if invalid. Avoids boxing nullable [TerminalColor]. */
+    private fun extendedColorBits(parameters: CsiParameters, start: Int): Int = when (parameters.get(start)) {
+        5 -> TerminalColor.indexed(parameters.get(start + 1)).bits
         2 -> {
             val red = if (parameters.isSub(start) && parameters.isSub(start + 4)) start + 2 else start + 1
-            fun component(index: Int) = parameters.get(index).coerceAtMost(255)
-            TerminalColor.rgb((component(red) shl 16) or (component(red + 1) shl 8) or component(red + 2))
+            val r = parameters.get(red).coerceAtMost(255)
+            val g = parameters.get(red + 1).coerceAtMost(255)
+            val b = parameters.get(red + 2).coerceAtMost(255)
+            TerminalColor.rgb((r shl 16) or (g shl 8) or b).bits
         }
-        else -> null
+        else -> -1
     }
 
     // Modes

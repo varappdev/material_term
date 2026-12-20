@@ -89,7 +89,7 @@ fun Terminal(
     val images = remember(session) { ImageBitmaps() }
     LaunchedEffect(session) {
         session.frames.collect { latest ->
-            images.load(latest.images)
+            if (latest.images.isNotEmpty() || !images.isEmpty) images.load(latest.images)
             // Waits for the display, so that the session makes as many frames as it can show.
             withFrameNanos { frame.value = latest }
             session.frameShown()

@@ -309,4 +309,37 @@ class TerminalTest {
         val background = color(palette.background)
         assertTrue(abs(at(9).red - (1 + background.red) / 2) < 0.02f && abs(at(9).blue - (1 + background.blue) / 2) < 0.02f, "${at(9)}")
     }
+
+    @Test
+    fun paintsManyColoredLetters() = terminalTest {
+        // Enough style changes in one row to exercise the glyph atlas path.
+        val row = buildString {
+            append("\u001B[?25l")
+            for (i in 0 until 20) {
+                val color = if (i % 2 == 0) "255;0;0" else "0;255;0"
+                append("\u001B[38;2;").append(color).append('m').append('M')
+            }
+            append("\u001B[m\r\ndone")
+        }
+        show(row, "done")
+        val pixels = terminal.captureToImage().toPixelMap()
+        fun peakColor(column: Int): Pair<Float, Float> {
+            var maxRed = 0f
+            var maxGreen = 0f
+            val x0 = (column * cellWidth).toInt()
+            val x1 = ((column + 1) * cellWidth).toInt().coerceAtMost(pixels.width)
+            for (y in 0 until cellHeight.toInt()) {
+                for (x in x0 until x1) {
+                    val p = pixels[x, y]
+                    if (p.red > maxRed) maxRed = p.red
+                    if (p.green > maxGreen) maxGreen = p.green
+                }
+            }
+            return maxRed to maxGreen
+        }
+        val (r0, g0) = peakColor(0)
+        val (r1, g1) = peakColor(1)
+        assertTrue(r0 > 0.7f && g0 < 0.2f, "col 0 expected red, got r=$r0 g=$g0")
+        assertTrue(g1 > 0.7f && r1 < 0.2f, "col 1 expected green, got r=$r1 g=$g1")
+    }
 }

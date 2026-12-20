@@ -11,9 +11,9 @@ private fun check(isValid: Boolean, message: String) {
  * Unpacks data in the zlib format (RFC 1950). Stops at [limit] bytes, so that a few of them can't fill the memory.
  * Common Kotlin has nothing for this.
  */
-internal fun inflate(data: ByteArray, limit: Int, expected: Int = data.size): ByteArray {
-    check(data.size >= 2 && data[0].toInt() and 0x0F == 8 && data[1].toInt() and 0x20 == 0, "Not in the zlib format")
-    return Inflater(data, 2, limit, expected.coerceIn(minOf(limit, 1024), limit)).run()
+internal fun inflate(data: ByteArray, limit: Int, expected: Int = data.size, length: Int = data.size): ByteArray {
+    check(length >= 2 && data[0].toInt() and 0x0F == 8 && data[1].toInt() and 0x20 == 0, "Not in the zlib format")
+    return Inflater(data, 2, length, limit, expected.coerceIn(minOf(limit, 1024), limit)).run()
 }
 
 /** The codes of one alphabet. Short ones are looked up at once, and the others bit by bit. */
@@ -80,7 +80,13 @@ private class HuffmanCodes(lengths: IntArray, from: Int, count: Int) {
     }
 }
 
-private class Inflater(private val input: ByteArray, private var position: Int, private val limit: Int, capacity: Int) {
+private class Inflater(
+    private val input: ByteArray,
+    private var position: Int,
+    private val inputLength: Int,
+    private val limit: Int,
+    capacity: Int,
+) {
     private var output = ByteArray(capacity)
     private var size = 0
     private var bits = 0L
@@ -102,8 +108,8 @@ private class Inflater(private val input: ByteArray, private var position: Int, 
     private fun fill() {
         while (bitCount <= 48) {
             // Looking ahead may go past the end, but using what isn't there may not.
-            check(position < input.size + 8, "The data ends too early")
-            val byte = if (position < input.size) input[position].toLong() and 0xFF else 0
+            check(position < inputLength + 8, "The data ends too early")
+            val byte = if (position < inputLength) input[position].toLong() and 0xFF else 0
             position++
             bits = bits or (byte shl bitCount)
             bitCount += 8
@@ -139,7 +145,7 @@ private class Inflater(private val input: ByteArray, private var position: Int, 
         val start = position - bitCount / 8
         bits = 0
         bitCount = 0
-        check(start + length <= input.size, "The data ends too early")
+        check(start + length <= inputLength, "The data ends too early")
         val count = minOf(length, limit - size)
         reserve(count)
         input.copyInto(output, size, start, start + count)

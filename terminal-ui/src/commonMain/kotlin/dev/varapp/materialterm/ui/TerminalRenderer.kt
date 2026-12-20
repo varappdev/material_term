@@ -9,10 +9,10 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Vertices
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.text.AnnotatedString
@@ -41,62 +41,91 @@ internal class TerminalRenderer(
     private val metrics: CellMetrics,
     private val images: ImageBitmaps,
 ) {
-    private class Row(val backgrounds: Vertices?, val text: List<TextSegment>, val blocks: Vertices?)
+    private class Row(
+        val backgrounds: Vertices?,
+        val text: List<TextSegment>,
+        val glyphs: List<GlyphAtlas.Layer>,
+        val blocks: Vertices?,
+        val hasLines: Boolean,
+    )
 
-    private var rows = HashMap<TerminalLine, Row>()
+    private var rows = HashMap<TerminalLine, Row>(128)
+    private var nextRows = HashMap<TerminalLine, Row>(128)
+    private var preparedRows = arrayOfNulls<Row>(64)
 
     /** The row with the cursor, if that splits a ligature. */
     private var split: SplitRow? = null
-    private class SplitRow(val line: TerminalLine, val column: Int, val text: List<TextSegment>)
+    private class SplitRow(val line: TerminalLine, val column: Int, val text: List<TextSegment>, val glyphs: List<GlyphAtlas.Layer>)
 
     private val mesh = RectangleMesh()
     private val meshPaint = Paint()
+    private val glyphAtlas = GlyphAtlas(measurer, metrics)
+    private val textBuffer = StringBuilder(256)
+    private val spanBuffer = ArrayList<AnnotatedString.Range<SpanStyle>>()
     private var palette: TerminalPalette? = null
     private var isReversed = false
+    private var cachedColors: CellColors? = null
 
     fun DrawScope.draw(frame: TerminalFrame, selection: TerminalSelection?, link: VisibleLink?, isFocused: Boolean, showCursor: Boolean) {
         if (frame.palette != palette || frame.isReversed != isReversed) {
-            rows = HashMap()
+            rows.clear()
             split = null
             palette = frame.palette
             isReversed = frame.isReversed
+            cachedColors = CellColors(frame.palette, frame.isReversed)
         }
-        val colors = CellColors(frame.palette, frame.isReversed)
+        val colors = cachedColors!!
+        val hasImages = frame.images.isNotEmpty()
         drawRect(colors.defaultBackground)
-        drawImages(frame, ImageLayer.BelowBackground)
+        if (hasImages) drawImages(frame, ImageLayer.BelowBackground)
 
-        val visible = HashMap<TerminalLine, Row>()
-        for ((row, line) in frame.lines.withIndex()) {
+        val lines = frame.lines
+        val rowCount = lines.size
+        if (preparedRows.size < rowCount) preparedRows = arrayOfNulls(rowCount)
+        val visible = nextRows
+        visible.clear()
+        for (row in 0 until rowCount) {
+            val line = lines[row]
             val y = row * metrics.height
             val prepared = rows[line] ?: prepare(line, colors)
             visible[line] = prepared
+            preparedRows[row] = prepared
             drawMesh(prepared.backgrounds, y)
             selection?.columnsIn(frame.topLine + row, frame.size.columns)?.takeIf { !it.isEmpty() }?.let { selected ->
                 drawCells(selected.first, selected.last + 1, y, colors.selection)
             }
         }
-        drawImages(frame, ImageLayer.BelowText)
-        for ((row, line) in frame.lines.withIndex()) {
+        if (hasImages) drawImages(frame, ImageLayer.BelowText)
+        val cursor = frame.cursor
+        for (row in 0 until rowCount) {
+            val line = lines[row]
             val y = row * metrics.height
-            val prepared = visible.getValue(line)
-            val text = frame.cursor?.takeIf { it.row == row }?.let { splitAt(it.column, line, colors) } ?: prepared.text
-            for (segment in text) drawSegment(segment, y)
+            val prepared = preparedRows[row]!!
+            val rowSplit = if (cursor != null && cursor.row == row) splitAt(cursor.column, line, colors) else null
+            val text = rowSplit?.text ?: prepared.text
+            val glyphs = rowSplit?.glyphs ?: prepared.glyphs
+            for (index in text.indices) drawSegment(text[index], y)
+            with(glyphAtlas) { draw(glyphs, y) }
             drawMesh(prepared.blocks, y)
-            drawLines(line, y, colors)
+            if (prepared.hasLines) drawLines(line, y, colors)
         }
+        val previous = rows
         rows = visible
+        nextRows = previous
 
         link?.cells?.forEach { (row, from, to) ->
-            val color = colors.foreground(frame.lines[row].styleAt(from))
+            val color = colors.foreground(lines[row].styleAt(from))
             drawUnderline(UnderlineStyle.Single, from * metrics.width, to * metrics.width, row * metrics.height, color)
         }
-        drawImages(frame, ImageLayer.AboveText)
+        if (hasImages) drawImages(frame, ImageLayer.AboveText)
         if (showCursor) drawCursor(frame, isFocused, colors)
         drawScrollbar(frame, colors)
     }
 
     private fun DrawScope.drawImages(frame: TerminalFrame, layer: ImageLayer) {
-        for (placement in frame.images) {
+        val placements = frame.images
+        for (index in placements.indices) {
+            val placement = placements[index]
             if (placement.layer != layer) continue
             val bitmap = images[placement.image] ?: continue
             val source = placement.source
@@ -137,84 +166,185 @@ internal class TerminalRenderer(
     }
 
     private fun prepare(line: TerminalLine, colors: CellColors): Row {
-        for (column in 0 until line.length) {
-            val color = colors.background(line.styleAt(column))
-            if (color != colors.defaultBackground) {
-                mesh.add(column * metrics.width, 0f, (column + 1) * metrics.width, metrics.height, color)
+        val length = line.length
+        val defaultBg = colors.defaultBackgroundArgb
+        val cellWidth = metrics.width
+        val cellHeight = metrics.height
+        var hasBlocks = false
+        var hasText = false
+        var hasLines = false
+        var styleChanges = 0
+        var lastStyle = CellStyle.Default
+        for (column in 0 until length) {
+            val style = line.styleAt(column)
+            if (column > 0 && style != lastStyle) styleChanges++
+            lastStyle = style
+            val bg = colors.backgroundArgb(style)
+            if (bg != defaultBg) {
+                mesh.add(column * cellWidth, 0f, (column + 1) * cellWidth, cellHeight, bg)
+            }
+            if (!style.hidden) {
+                val codePoint = line.codePointAt(column)
+                if (codePoint in BLOCK_ELEMENTS) {
+                    hasBlocks = true
+                } else if (codePoint > 0 && codePoint != ' '.code && codePoint != IMAGE_PLACEHOLDER) {
+                    hasText = true
+                }
+                if (style.underline != UnderlineStyle.None || style.strikethrough) hasLines = true
             }
         }
         val backgrounds = mesh.build()
-        for (column in 0 until line.length) {
-            val codePoint = line.codePointAt(column)
-            val style = line.styleAt(column)
-            if (codePoint in BLOCK_ELEMENTS && !style.hidden) addBlockElement(codePoint, column, colors.foreground(style))
+        val blocks = if (hasBlocks) {
+            for (column in 0 until length) {
+                val codePoint = line.codePointAt(column)
+                if (codePoint in BLOCK_ELEMENTS) {
+                    val style = line.styleAt(column)
+                    if (!style.hidden) addBlockElement(codePoint, column, colors.foregroundArgb(style))
+                }
+            }
+            mesh.build()
+        } else {
+            null
         }
-        return Row(backgrounds, layOut(line, colors), mesh.build())
+        if (!hasText) return Row(backgrounds, emptyList(), emptyList(), blocks, hasLines)
+        val segments = layOut(line, colors, useAtlas = styleChanges >= ATLAS_STYLE_CHANGES)
+        return Row(backgrounds, segments, glyphAtlas.build(), blocks, hasLines)
     }
 
     /** The text of the line with the character under the cursor on its own, or null if it is anyway. */
-    private fun splitAt(column: Int, line: TerminalLine, colors: CellColors): List<TextSegment>? {
+    private fun splitAt(column: Int, line: TerminalLine, colors: CellColors): SplitRow? {
         fun isJoinable(column: Int) = column in 0 until line.length && line.codePointAt(column) in 0x21..0x7E
         if (!isJoinable(column) || !isJoinable(column - 1) && !isJoinable(column + 1)) return null
-        split?.let { if (it.line === line && it.column == column) return it.text }
-        return layOut(line, colors, column).also { split = SplitRow(line, column, it) }
+        split?.let { if (it.line === line && it.column == column) return it }
+        val segments = layOut(line, colors, column)
+        return SplitRow(line, column, segments, glyphAtlas.build()).also { split = it }
     }
 
     /** Text goes into as few layouts as possible, except for characters that would shift the ones after them. */
-    private fun layOut(line: TerminalLine, colors: CellColors, cursor: Int = -1): List<TextSegment> {
-        val segments = ArrayList<TextSegment>()
-        val text = StringBuilder()
-        val spans = ArrayList<AnnotatedString.Range<SpanStyle>>()
+    private fun layOut(line: TerminalLine, colors: CellColors, cursor: Int = -1, useAtlas: Boolean = false): List<TextSegment> {
+        var segments: ArrayList<TextSegment>? = null
+        val text = textBuffer
+        val spans = spanBuffer
+        text.clear()
+        spans.clear()
         var start = 0
         var isOdd = false
 
+        var activeSpan: SpanStyle? = null
+        var activeSpanStart = 0
+        var activeSpanEnd = 0
+        var activeFgArgb = 0
+        var activeFlags = -1
+        var lastNonBlank = 0
+
+        fun flushSpan() {
+            val span = activeSpan
+            if (span != null && activeSpanEnd > activeSpanStart) {
+                spans += AnnotatedString.Range(span, activeSpanStart, activeSpanEnd)
+            }
+            activeSpan = null
+            activeFlags = -1
+        }
+
         fun finish(end: Int) {
-            if (text.isNotBlank()) {
-                val layout = metrics.layOut(AnnotatedString(text.toString(), spans.toList()))
-                segments += TextSegment(start * metrics.width, layout, 1f)
+            flushSpan()
+            if (lastNonBlank > 0) {
+                val layout = metrics.layOut(AnnotatedString(text.substring(0, lastNonBlank), spans.toList()))
+                (segments ?: ArrayList<TextSegment>().also { segments = it }) += TextSegment(start * metrics.width, layout, 1f)
             }
             text.clear()
             spans.clear()
+            activeSpanEnd = 0
+            lastNonBlank = 0
             start = end
         }
 
-        for (column in 0 until line.length) {
+        val length = line.length
+        for (column in 0 until length) {
             val codePoint = line.codePointAt(column)
-            val character = line.textAt(column)
+            if (line.isWideTail(column)) {
+                finish(column + 1)
+                continue
+            }
             val style = line.styleAt(column)
+            if (codePoint <= 0 || codePoint == ' '.code || style.hidden || codePoint in BLOCK_ELEMENTS || codePoint == IMAGE_PLACEHOLDER) {
+                if (text.isNotEmpty()) {
+                    // Keep the active span open across spaces so words of the same style stay in one shaped run.
+                    text.append(' ')
+                } else {
+                    start = column + 1
+                }
+                continue
+            }
+            val character = line.textAt(column)
+            val width = line.widthAt(column)
+            if (useAtlas && codePoint in 0x21..0x7E && width == 1 && character.length == 1 &&
+                isIsolatedAscii(line, column, style, colors, cursor)
+            ) {
+                glyphAtlas.add(column, codePoint, style, colors.foregroundArgb(style))
+                if (text.isNotEmpty()) {
+                    text.append(' ')
+                } else {
+                    start = column + 1
+                }
+                continue
+            }
             // Programs count icons as one cell, but they are drawn for two. Use the next one if it is free.
             val isIcon = codePoint in PRIVATE_USE || codePoint >= FIRST_PRIVATE_PLANE
-            val width = line.widthAt(column)
-            when {
-                line.isWideTail(column) -> finish(column + 1)
-                character.isEmpty() || style.hidden || codePoint in BLOCK_ELEMENTS || codePoint == IMAGE_PLACEHOLDER -> text.append(' ')
-                width == 1 && codePoint !in SEPARATORS && metrics.fitsCell(codePoint, character) -> {
-                    val last = spans.lastOrNull()
-                    var span = spanStyle(style, colors.foreground(style), isOdd)
-                    // Characters of different colours must not become one ligature, which has only one.
-                    val isOtherColor = last != null && last.item != span && last.end == text.length &&
+            if (width == 1 && codePoint !in SEPARATORS && metrics.fitsCell(codePoint, character)) {
+                val fgArgb = colors.foregroundArgb(style)
+                val flags = (if (style.bold) 1 else 0) or (if (style.italic) 2 else 0)
+                val isCursorBoundary = column == cursor || column == cursor + 1 && cursor >= 0
+                val sameStyle = activeSpan != null && fgArgb == activeFgArgb && flags == activeFlags
+                if (!sameStyle || isCursorBoundary) {
+                    val isOtherColor = activeSpan != null && activeSpanEnd == text.length && !sameStyle &&
                         isSymbol(codePoint) && isSymbol(line.codePointAt(column - 1))
-                    if (isOtherColor || column == cursor || column == cursor + 1 && cursor >= 0) {
-                        isOdd = !isOdd
-                        span = spanStyle(style, colors.foreground(style), isOdd)
-                    }
-                    if (last != null && last.item == span && last.end == text.length) {
-                        spans[spans.lastIndex] = last.copy(end = text.length + character.length)
-                    } else {
-                        spans += AnnotatedString.Range(span, text.length, text.length + character.length)
-                    }
-                    text.append(character)
+                    if (isOtherColor || isCursorBoundary) isOdd = !isOdd
+                    flushSpan()
+                    activeSpan = spanStyle(style, Color(fgArgb), isOdd)
+                    activeSpanStart = text.length
+                    activeFgArgb = fgArgb
+                    activeFlags = flags
                 }
-                else -> {
-                    finish(column)
-                    val cells = if (isIcon && line.textAt(column + 1).isBlank()) 2 else width
-                    segments += layOutCharacter(character, column, cells, style, colors.foreground(style), centered = !isIcon)
-                    finish(column + 1)
+                text.append(character)
+                activeSpanEnd = text.length
+                lastNonBlank = text.length
+            } else {
+                finish(column)
+                val cells = if (isIcon && line.textAt(column + 1).isBlank()) 2 else width
+                (segments ?: ArrayList<TextSegment>().also { segments = it }) +=
+                    layOutCharacter(character, column, cells, style, colors.foreground(style), centered = !isIcon)
+                finish(column + 1)
+            }
+        }
+        finish(length)
+        return segments ?: emptyList()
+    }
+
+    /** True if the ASCII cell at [column] has a different visual style from both printable neighbours (or is split by the cursor). */
+    private fun isIsolatedAscii(line: TerminalLine, column: Int, style: CellStyle, colors: CellColors, cursor: Int): Boolean {
+        val fgArgb = colors.foregroundArgb(style)
+        val bold = style.bold
+        val italic = style.italic
+        if (column > 0 && column != cursor && column != cursor + 1) {
+            val prevCp = line.codePointAt(column - 1)
+            if (prevCp in 0x21..0x7E) {
+                val prevStyle = line.styleAt(column - 1)
+                if (!prevStyle.hidden && prevStyle.bold == bold && prevStyle.italic == italic && colors.foregroundArgb(prevStyle) == fgArgb) {
+                    return false
                 }
             }
         }
-        finish(line.length)
-        return segments
+        if (column + 1 < line.length && column != cursor && column + 1 != cursor) {
+            val nextCp = line.codePointAt(column + 1)
+            if (nextCp in 0x21..0x7E) {
+                val nextStyle = line.styleAt(column + 1)
+                if (!nextStyle.hidden && nextStyle.bold == bold && nextStyle.italic == italic && colors.foregroundArgb(nextStyle) == fgArgb) {
+                    return false
+                }
+            }
+        }
+        return true
     }
 
     /** A single character in its cells, smaller if it is too wide for them. */
@@ -322,17 +452,23 @@ internal class TerminalRenderer(
         }
     }
 
-    private fun addBlockElement(codePoint: Int, column: Int, color: Color) {
+    private fun addBlockElement(codePoint: Int, column: Int, argb: Int) {
+        val x = column * metrics.width
+        val w = metrics.width
+        val h = metrics.height
         /** Fills a part of the cell, given in eighths of it. */
-        fun fill(left: Int, top: Int, right: Int, bottom: Int, alpha: Float = 1f) {
-            val x = column * metrics.width
+        fun fill(left: Int, top: Int, right: Int, bottom: Int, shade: Int = 4) {
+            val color = if (shade == 4) argb else {
+                val alpha = (((argb ushr 24) * shade + 2) / 4)
+                (alpha shl 24) or (argb and 0xFFFFFF)
+            }
             // Round to whole pixels, or neighbours would show a seam.
             mesh.add(
-                x + (metrics.width * left / 8).toInt(),
-                (metrics.height * top / 8).toInt().toFloat(),
-                x + (metrics.width * right / 8).toInt(),
-                (metrics.height * bottom / 8).toInt().toFloat(),
-                color.copy(alpha = color.alpha * alpha),
+                x + (w * left / 8).toInt(),
+                (h * top / 8).toInt().toFloat(),
+                x + (w * right / 8).toInt(),
+                (h * bottom / 8).toInt().toFloat(),
+                color,
             )
         }
         when (codePoint) {
@@ -340,7 +476,7 @@ internal class TerminalRenderer(
             in 0x2581..0x2588 -> fill(0, 0x2588 - codePoint, 8, 8)
             in 0x2589..0x258F -> fill(0, 0, 0x2590 - codePoint, 8)
             0x2590 -> fill(4, 0, 8, 8)
-            in 0x2591..0x2593 -> fill(0, 0, 8, 8, alpha = (codePoint - 0x2590) / 4f)
+            in 0x2591..0x2593 -> fill(0, 0, 8, 8, shade = codePoint - 0x2590)
             0x2594 -> fill(0, 0, 8, 1)
             0x2595 -> fill(7, 0, 8, 8)
             else -> {
@@ -404,6 +540,8 @@ internal class TerminalRenderer(
 
         /** Too little to see. Skia ignores most other differences, such as the spacing, when it looks for ligatures. */
         val ODD_SHIFT = BaselineShift(0.0005f)
+        /** Rows with at least this many style changes offload isolated ASCII cells to the glyph atlas. */
+        const val ATLAS_STYLE_CHANGES = 12
         const val FIRST_PRIVATE_PLANE = 0xF0000
         const val UPPER_LEFT = 1
         const val UPPER_RIGHT = 2
@@ -417,26 +555,40 @@ internal class TerminalRenderer(
 
 /** Turns the colours that a program asked for into those to draw with. */
 private class CellColors(private val palette: TerminalPalette, isReversed: Boolean) {
-    val defaultForeground = color(if (isReversed) palette.background else palette.foreground)
-    val defaultBackground = color(if (isReversed) palette.foreground else palette.background)
-    val cursor = color(palette.cursor)
-    val selection = color(palette.selection)
+    private val indexed = IntArray(256) { palette.indexed[it] }
+    private val defaultForegroundRgb = if (isReversed) palette.background else palette.foreground
+    private val defaultBackgroundRgb = if (isReversed) palette.foreground else palette.background
+    val defaultBackgroundArgb = OPAQUE or defaultBackgroundRgb
+    val defaultForeground = Color(OPAQUE or defaultForegroundRgb)
+    val defaultBackground = Color(defaultBackgroundArgb)
+    val cursor = Color(OPAQUE or palette.cursor)
+    val selection = Color(OPAQUE or palette.selection)
 
-    fun foreground(style: CellStyle): Color {
-        val color = if (style.inverse) resolve(style.background, defaultBackground) else resolve(style.foreground, defaultForeground)
-        return if (style.dim) color.copy(alpha = 0.6f) else color
+    fun foregroundArgb(style: CellStyle): Int {
+        val rgb = if (style.inverse) resolveRgb(style.background, defaultBackgroundRgb) else resolveRgb(style.foreground, defaultForegroundRgb)
+        return if (style.dim) DIM_ALPHA or rgb else OPAQUE or rgb
     }
 
-    fun underline(style: CellStyle, color: TerminalColor): Color = resolve(color, foreground(style))
+    fun backgroundArgb(style: CellStyle): Int {
+        val rgb = if (style.inverse) resolveRgb(style.foreground, defaultForegroundRgb) else resolveRgb(style.background, defaultBackgroundRgb)
+        return OPAQUE or rgb
+    }
 
-    fun background(style: CellStyle): Color =
-        if (style.inverse) resolve(style.foreground, defaultForeground) else resolve(style.background, defaultBackground)
+    fun foreground(style: CellStyle): Color = Color(foregroundArgb(style))
 
-    private fun resolve(color: TerminalColor, default: Color): Color = when {
+    fun underline(style: CellStyle, color: TerminalColor): Color =
+        Color(OPAQUE or resolveRgb(color, foregroundArgb(style) and 0xFFFFFF)).let {
+            if (color.isDefault && style.dim) it.copy(alpha = 0.6f) else it
+        }
+
+    private fun resolveRgb(color: TerminalColor, default: Int): Int = when {
         color.isDefault -> default
-        color.isIndexed -> color(palette.indexed[color.value])
-        else -> color(color.value)
+        color.isIndexed -> indexed[color.value]
+        else -> color.value
     }
 
-    private fun color(rgb: Int) = Color(0xFF000000.toInt() or rgb)
+    private companion object {
+        const val OPAQUE = 0xFF shl 24
+        const val DIM_ALPHA = 0x99 shl 24
+    }
 }

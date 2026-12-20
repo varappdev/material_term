@@ -2,7 +2,8 @@ package dev.varapp.materialterm.core
 
 /** How many cells a code point takes: 0 if it joins the character before it, otherwise 1 or 2. */
 internal fun cellWidth(codePoint: Int): Int = when {
-    codePoint < 0x300 -> 1
+    // ASCII, Latin, and box-drawing / block elements are all single-width.
+    codePoint < 0x300 || codePoint in 0x2400..0x25FC -> 1
     ZERO_WIDTH_RANGES.containsInRange(codePoint) -> 0
     WIDE_RANGES.containsInRange(codePoint) -> 2
     else -> 1

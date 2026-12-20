@@ -13,7 +13,7 @@ import kotlin.math.ceil
 import kotlin.math.round
 
 /** The size of a cell in pixels. Whole ones, so that neither gaps nor blurry edges appear between cells. */
-internal class CellMetrics(private val measurer: TextMeasurer, private val plainStyle: TextStyle, density: Density) {
+internal class CellMetrics(private val measurer: TextMeasurer, private val plainStyle: TextStyle, val density: Density) {
     private val advance: Float
     val width: Float
     val height: Float

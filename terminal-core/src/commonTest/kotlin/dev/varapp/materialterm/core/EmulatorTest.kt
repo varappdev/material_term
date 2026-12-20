@@ -400,6 +400,26 @@ class EmulatorTest {
         terminal.setMaxHistory(5)
         assertEquals("4\n5\n6", terminal.feed("\r\n6").everything())
     }
+
+    @Test
+    fun parsesSequencesIdenticallyInWholeOrInPieces() {
+        val sample = "$ESC[38;2;12;34;56;48:2::78:90:12mAé▀$ESC[?25l$ESC[2;4H$ESC[1;4:3mX$ESC[m".encodeToByteArray()
+        val whole = terminal(columns = 20, rows = 4).apply { feed(sample) }.frame()
+        val byByte = terminal(columns = 20, rows = 4).apply {
+            for (byte in sample) feed(byteArrayOf(byte))
+        }.frame()
+        assertEquals(whole.cursor, byByte.cursor)
+        for (row in whole.lines.indices) {
+            val a = whole.lines[row]
+            val b = byByte.lines[row]
+            assertEquals(a.text(), b.text())
+            for (column in 0 until maxOf(a.length, b.length)) {
+                assertEquals(a.codePointAt(column), b.codePointAt(column))
+                assertEquals(a.styleAt(column), b.styleAt(column))
+                assertEquals(a.underlineColorAt(column), b.underlineColorAt(column))
+            }
+        }
+    }
 }
 
 class InputEncoderTest {

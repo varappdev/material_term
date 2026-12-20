@@ -59,12 +59,11 @@ private class PngReader(private val data: ByteArray, private val maxSide: Int, p
             if (position >= data.size) break
         }
         if (width == 0) fail("The PNG has no header")
-        packed = packed.copyOf(packedSize)
 
         val passes = if (isInterlaced) PASSES else listOf(Pass(0, 0, 1, 1))
         val size = passes.sumOf { (it.rowSize() + 1L) * it.rows() }
         if (size > Int.MAX_VALUE - 16) fail("The PNG is too large")
-        val rows = inflate(packed, size.toInt(), size.toInt())
+        val rows = inflate(packed, size.toInt(), size.toInt(), packedSize)
         if (rows.size < size) fail("The PNG ends too early")
         val pixels = Pixels(width, height)
         var offset = 0
@@ -122,25 +121,58 @@ private class PngReader(private val data: ByteArray, private val maxSide: Int, p
     /** Rows hold differences to the pixel on the left, the row [above], or both. */
     private fun unfilter(rows: ByteArray, start: Int, size: Int, above: Int) {
         val distance = (channels * depth + 7) / 8
-        val filter = rows[start - 1].toInt()
-        if (filter == 0 || filter == 2 && above < 0) return
-        if (filter !in 1..4) fail("Unknown filter")
-        for (index in 0 until size) {
-            val left = if (index >= distance) rows[start + index - distance].toInt() and 0xFF else 0
-            val up = if (above >= 0) rows[above + index].toInt() and 0xFF else 0
-            val prediction = when (filter) {
-                1 -> left
-                2 -> up
-                3 -> (left + up) / 2
-                else -> {
-                    val corner = if (above >= 0 && index >= distance) rows[above + index - distance].toInt() and 0xFF else 0
-                    val toLeft = abs(up - corner)
-                    val toUp = abs(left - corner)
-                    val toCorner = abs(left + up - 2 * corner)
-                    if (toLeft <= toUp && toLeft <= toCorner) left else if (toUp <= toCorner) up else corner
+        when (rows[start - 1].toInt()) {
+            0 -> return
+            1 -> for (index in distance until size) {
+                rows[start + index] = (rows[start + index] + (rows[start + index - distance].toInt() and 0xFF)).toByte()
+            }
+            2 -> if (above >= 0) {
+                for (index in 0 until size) {
+                    rows[start + index] = (rows[start + index] + (rows[above + index].toInt() and 0xFF)).toByte()
                 }
             }
-            rows[start + index] = (rows[start + index] + prediction).toByte()
+            3 -> {
+                for (index in 0 until minOf(distance, size)) {
+                    val up = if (above >= 0) rows[above + index].toInt() and 0xFF else 0
+                    rows[start + index] = (rows[start + index] + (up ushr 1)).toByte()
+                }
+                if (above >= 0) {
+                    for (index in distance until size) {
+                        val left = rows[start + index - distance].toInt() and 0xFF
+                        val up = rows[above + index].toInt() and 0xFF
+                        rows[start + index] = (rows[start + index] + ((left + up) ushr 1)).toByte()
+                    }
+                } else {
+                    for (index in distance until size) {
+                        val left = rows[start + index - distance].toInt() and 0xFF
+                        rows[start + index] = (rows[start + index] + (left ushr 1)).toByte()
+                    }
+                }
+            }
+            4 -> {
+                for (index in 0 until minOf(distance, size)) {
+                    val up = if (above >= 0) rows[above + index].toInt() and 0xFF else 0
+                    rows[start + index] = (rows[start + index] + up).toByte()
+                }
+                if (above >= 0) {
+                    for (index in distance until size) {
+                        val left = rows[start + index - distance].toInt() and 0xFF
+                        val up = rows[above + index].toInt() and 0xFF
+                        val corner = rows[above + index - distance].toInt() and 0xFF
+                        val toLeft = abs(up - corner)
+                        val toUp = abs(left - corner)
+                        val toCorner = abs(left + up - 2 * corner)
+                        val prediction = if (toLeft <= toUp && toLeft <= toCorner) left else if (toUp <= toCorner) up else corner
+                        rows[start + index] = (rows[start + index] + prediction).toByte()
+                    }
+                } else {
+                    for (index in distance until size) {
+                        val left = rows[start + index - distance].toInt() and 0xFF
+                        rows[start + index] = (rows[start + index] + left).toByte()
+                    }
+                }
+            }
+            else -> fail("Unknown filter")
         }
     }
 

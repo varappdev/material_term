@@ -42,7 +42,9 @@ class TerminalLine internal constructor(
     fun textAt(column: Int): String {
         val codePoint = codePointAt(column)
         if (codePoint <= 0) return ""
-        return clusters?.get(column) ?: StringBuilder(2).appendCodePoint(codePoint).toString()
+        clusters?.get(column)?.let { return it }
+        if (codePoint < ASCII_STRINGS.size) return ASCII_STRINGS[codePoint]
+        return StringBuilder(2).appendCodePoint(codePoint).toString()
     }
 
     /** The text of the columns from [from] until [to], without the empty cells at the end of the row. */
@@ -59,6 +61,7 @@ class TerminalLine internal constructor(
 
     internal companion object {
         val Empty = TerminalLine(IntArray(0), LongArray(0), null, null, false)
+        private val ASCII_STRINGS = Array(128) { it.toChar().toString() }
     }
 }
 
@@ -68,6 +71,7 @@ internal class MutableLine(columns: Int) {
     private var styles = LongArray(columns)
     private var clusters: Array<String?>? = null
     private var extras: Array<CellExtras?>? = null
+    private var hasWide = false
     private var snapshot: TerminalLine? = null
 
     val columns: Int get() = codePoints.size
@@ -80,11 +84,19 @@ internal class MutableLine(columns: Int) {
 
     fun set(column: Int, codePoint: Int, width: Int, style: CellStyle, extra: CellExtras? = null) {
         snapshot = null
+        if (width == 1 && !hasWide && extra == null && clusters == null && extras == null) {
+            codePoints[column] = codePoint
+            styles[column] = style.bits
+            return
+        }
         splitWide(column)
         splitWide(column + width)
         if (extra != null && extras == null) extras = arrayOfNulls(columns)
         put(column, codePoint, style.bits, extra)
-        if (width == 2) put(column + 1, WIDE_TAIL, style.bits, extra)
+        if (width == 2) {
+            hasWide = true
+            put(column + 1, WIDE_TAIL, style.bits, extra)
+        }
     }
 
     /** Adds a code point without a width of its own to the character at [column]. */
@@ -111,7 +123,9 @@ internal class MutableLine(columns: Int) {
 
     fun clear(style: CellStyle) {
         erase(0, columns, style)
+        clusters = null
         extras = null
+        hasWide = false
         wrapped = false
     }
 
@@ -153,6 +167,7 @@ internal class MutableLine(columns: Int) {
         line.styles.copyInto(styles, 0, 0, count)
         clusters = line.clusters?.copyOf(columns)
         extras = line.extras?.copyOf(columns)
+        hasWide = line.codePoints.any { it == WIDE_TAIL }
         wrapped = line.wrapped
         snapshot = null
     }

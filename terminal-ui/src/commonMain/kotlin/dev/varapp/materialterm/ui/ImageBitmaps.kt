@@ -11,15 +11,42 @@ import kotlinx.coroutines.withContext
 internal class ImageBitmaps {
     private var bitmaps = emptyMap<TerminalImage, ImageBitmap>()
 
+    val isEmpty: Boolean get() = bitmaps.isEmpty()
+
     operator fun get(image: TerminalImage): ImageBitmap? = bitmaps[image]
 
     /** Prepares what [placements] need, away from the thread that draws. Forgets the others. */
     suspend fun load(placements: List<ImagePlacement>) {
-        if (placements.isEmpty() && bitmaps.isEmpty()) return
+        if (placements.isEmpty()) {
+            if (bitmaps.isNotEmpty()) bitmaps = emptyMap()
+            return
+        }
+        var hasMissing = false
+        for (index in placements.indices) {
+            if (placements[index].image !in bitmaps) {
+                hasMissing = true
+                break
+            }
+        }
+        if (!hasMissing && allUsedBy(placements)) return
         val images = placements.mapTo(LinkedHashSet()) { it.image }
-        val missing = images.filter { it !in bitmaps }
+        val missing = if (hasMissing) images.filter { it !in bitmaps } else emptyList()
         val loaded = if (missing.isEmpty()) emptyMap() else withContext(Dispatchers.Default) { missing.associateWith { it.toImageBitmap() } }
         bitmaps = images.associateWith { bitmaps[it] ?: loaded.getValue(it) }
+    }
+
+    private fun allUsedBy(placements: List<ImagePlacement>): Boolean {
+        for (image in bitmaps.keys) {
+            var found = false
+            for (index in placements.indices) {
+                if (placements[index].image === image) {
+                    found = true
+                    break
+                }
+            }
+            if (!found) return false
+        }
+        return true
     }
 }
 

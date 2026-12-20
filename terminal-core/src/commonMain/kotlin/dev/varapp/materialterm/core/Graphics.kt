@@ -597,6 +597,7 @@ internal class Graphics(private val host: Host) {
     // Moving with the text
 
     val isEmpty: Boolean get() = placements.isEmpty()
+    val hasImages: Boolean get() = images.isNotEmpty()
 
     /**
      * The rows from [top] to [bottom] have moved by [count], which is negative for up. [before] and [after] are the
@@ -714,19 +715,31 @@ internal class Graphics(private val host: Host) {
 
     /** Shows the next frame of animations whose time has come. Returns whether there was any. */
     fun animate(): Boolean {
-        if (images.none { it.isPlaying }) return false
-        val now = host.timeSource.markNow()
+        if (images.isEmpty()) return false
+        var now: ComparableTimeMark? = null
         var hasChanged = false
-        for (image in images) if (image.isPlaying && image.remaining(now) <= 0 && image.advance(now)) hasChanged = true
+        for (index in images.indices) {
+            val image = images[index]
+            if (!image.isPlaying) continue
+            val mark = now ?: host.timeSource.markNow().also { now = it }
+            if (image.remaining(mark) <= 0 && image.advance(mark)) hasChanged = true
+        }
         return hasChanged
     }
 
     /** The time until [animate] has something to do, or null if nothing moves. */
     fun untilNextFrame(): Duration? {
-        val playing = images.filter { it.isPlaying }
-        if (playing.isEmpty()) return null
-        val now: ComparableTimeMark = host.timeSource.markNow()
-        return playing.minOf { it.remaining(now) }.coerceAtLeast(1).milliseconds
+        if (images.isEmpty()) return null
+        var now: ComparableTimeMark? = null
+        var minRemaining = Long.MAX_VALUE
+        for (index in images.indices) {
+            val image = images[index]
+            if (!image.isPlaying) continue
+            val mark = now ?: host.timeSource.markNow().also { now = it }
+            val remaining = image.remaining(mark)
+            if (remaining < minRemaining) minRemaining = remaining
+        }
+        return if (minRemaining == Long.MAX_VALUE) null else minRemaining.coerceAtLeast(1).milliseconds
     }
 
     private companion object {

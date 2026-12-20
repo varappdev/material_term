@@ -17,6 +17,8 @@ import kotlinx.coroutines.channels.onFailure
 import kotlinx.coroutines.channels.onSuccess
 import kotlinx.coroutines.channels.produce
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -287,14 +289,42 @@ class TerminalSession(
     /** The only place that touches the emulator. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun process(output: ReceiveChannel<ByteArray>) {
+        val context = currentCoroutineContext()
         var isOpen = true
         while (true) {
+            context.ensureActive()
             // The program may have crashed before the end of its update.
             if (emulator.synchronizedUpdate && updateStart.elapsedNow() > MAX_UPDATE_TIME) emulator.endSynchronizedUpdate()
             if (emulator.animate()) isDirty = true
             // Draw when there is nothing else to do, or when it is about time.
             val isIdle = commands.isEmpty && (!isOpen || output.isEmpty)
             if (isDirty && !emulator.synchronizedUpdate && (isIdle || isFrameDue())) publish()
+
+            // Drain what is ready without paying for select() and timeout scheduling on every chunk.
+            val command = commands.tryReceive().getOrNull()
+            if (command != null) {
+                command()
+                isDirty = true
+                continue
+            }
+            if (shownFrames.tryReceive().isSuccess) {
+                isDisplayReady = true
+                continue
+            }
+            if (isOpen) {
+                val chunk = output.tryReceive()
+                if (chunk.isSuccess) {
+                    emulator.feed(chunk.getOrThrow())
+                    isDirty = true
+                    continue
+                } else if (chunk.isClosed) {
+                    isOpen = false
+                    emulator.endSynchronizedUpdate()
+                    publish()
+                    _state.value = SessionState.Closed(chunk.exceptionOrNull())
+                    continue
+                }
+            }
 
             // The user comes first, so that Ctrl+C works while a program floods the terminal.
             select {
@@ -332,7 +362,7 @@ class TerminalSession(
     }
 
     private companion object {
-        const val OUTPUT_CHUNK_SIZE = 16 * 1024
+        const val OUTPUT_CHUNK_SIZE = 64 * 1024
         const val OUTPUT_CHUNKS = 4
 
         /** How long to wait for a display that doesn't say when it is ready. */
