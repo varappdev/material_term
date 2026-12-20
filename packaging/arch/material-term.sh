@@ -32,7 +32,7 @@ find_java() {
 java_home=$MATERIAL_TERM_JAVA_HOME
 [[ $java_home ]] || find_java
 if [[ ! $java_home ]]; then
-    echo "material-term: needs Java $minimum or later in /usr/lib/jvm, and not a headless one" >&2
+    echo "mterm: needs Java $minimum or later in /usr/lib/jvm, and not a headless one" >&2
     exit 1
 fi
 

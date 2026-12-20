@@ -41,7 +41,7 @@ package() {
     install -d "$app"
     cp -r desktop-app/build/package-files/. "$app"
     chmod -R u=rwX,go=rX "$app"
-    install -Dm755 packaging/arch/material-term.sh "$pkgdir/usr/bin/$pkgname"
+    install -Dm755 packaging/arch/material-term.sh "$pkgdir/usr/bin/mterm"
     install -Dm644 -t "$pkgdir/usr/share/applications" packaging/arch/material-term.desktop
     install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSES/*
 }
