@@ -51,6 +51,8 @@ import dev.varapp.materialterm.core.SessionState
 import dev.varapp.materialterm.core.TerminalImage
 import dev.varapp.materialterm.core.TerminalPalette
 import dev.varapp.materialterm.core.TerminalSession
+import java.io.File
+import java.io.IOException
 import java.util.zip.DataFormatException
 import java.util.zip.Inflater
 import org.jetbrains.skia.Bitmap
@@ -72,8 +74,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Runs the command given as arguments, or the user's shell. */
-fun main(args: Array<String>) =
+fun main(args: Array<String>) {
+    nameProcess()
     runWindow(id = "material-term", title = DEFAULT_TITLE, width = 900, height = 600) { App(args.toList()) }
+}
+
+/** Programs such as fastfetch take the name of the process for that of the terminal, and it would be "java". */
+private fun nameProcess() {
+    val name = File("/proc/self/comm")
+    // Only Linux has it. It cuts names off after 15 bytes.
+    if (!name.exists()) return
+    try {
+        name.writeText("material-term")
+    } catch (_: IOException) {
+        // The terminal works just as well without it.
+    }
+}
 
 @Composable
 private fun WindowScope.App(command: List<String>) {
