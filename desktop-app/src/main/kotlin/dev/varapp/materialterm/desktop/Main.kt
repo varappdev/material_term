@@ -16,8 +16,6 @@ import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.expressiveLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -98,7 +96,8 @@ private fun WindowScope.App(command: List<String>) {
         Theme.Light -> false
         Theme.Dark -> true
     }
-    val colors = remember(isDark) { if (isDark) darkColorScheme() else expressiveLightColorScheme() }
+    val customColors = settings.colors.takeIf { settings.hasCustomColors }
+    val colors = remember(customColors, isDark) { customColors?.toColorScheme(isDark) ?: defaultColorScheme(isDark) }
     val palette = terminalPalette(colors, if (isDark) TerminalPalette.Dark else TerminalPalette.Light)
     LaunchedEffect(session, palette) { session.setPalette(palette) }
     LaunchedEffect(session, settings.cursor) { session.setCursorStyle(settings.cursor) }

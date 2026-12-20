@@ -8,6 +8,9 @@ internal enum class Theme { System, Light, Dark }
 
 internal data class Settings(
     val theme: Theme = Theme.System,
+    /** Whether [colors] replace the standard ones of Material. */
+    val hasCustomColors: Boolean = false,
+    val colors: CustomColors = CustomColors(),
     /** Null to pick one that is installed. */
     val fontFamily: String? = null,
     /** In sp. */
@@ -21,6 +24,12 @@ internal data class Settings(
 ) {
     fun toProperties() = Properties().also {
         it["theme"] = theme.name
+        it["colors.custom"] = hasCustomColors.toString()
+        it["colors.seed"] = colors.seed.toHexColor()
+        it["colors.seed2"] = colors.secondSeed.toHexColor()
+        it["colors.style"] = colors.style.name
+        it["colors.contrast"] = colors.contrast.toString()
+        it["colors.spec"] = colors.spec.name
         it["font.family"] = fontFamily.orEmpty()
         it["font.size"] = fontSize.toString()
         it["background.opacity"] = opacity.toString()
@@ -41,6 +50,14 @@ internal data class Settings(
             fun text(key: String) = properties.getProperty(key)?.trim()?.ifEmpty { null }
             return Settings(
                 theme = text("theme").toEnum(default.theme),
+                hasCustomColors = text("colors.custom")?.toBooleanStrictOrNull() ?: default.hasCustomColors,
+                colors = CustomColors(
+                    seed = text("colors.seed")?.parseHexColor() ?: default.colors.seed,
+                    secondSeed = text("colors.seed2")?.parseHexColor() ?: default.colors.secondSeed,
+                    style = text("colors.style").toEnum(default.colors.style),
+                    contrast = text("colors.contrast")?.toIntOrNull()?.coerceIn(CustomColors.CONTRASTS) ?: default.colors.contrast,
+                    spec = text("colors.spec").toEnum(default.colors.spec),
+                ),
                 fontFamily = text("font.family"),
                 fontSize = text("font.size")?.toIntOrNull()?.coerceIn(FONT_SIZES) ?: default.fontSize,
                 opacity = text("background.opacity")?.toIntOrNull()?.coerceIn(OPACITIES) ?: default.opacity,

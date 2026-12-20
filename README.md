@@ -55,10 +55,20 @@ cursor after such a character.
 
 ## Settings
 
-Theme, font and its size, opacity of the background, cursor, length of the history, and the bell. Ctrl+, opens
+Theme, colours, font and its size, opacity of the background, cursor, length of the history, and the bell. Ctrl+, opens
 them, and so does the gear in the title bar where there is one. They are kept in
 `~/.config/material-term/settings.properties` on Linux, in `~/Library/Application Support/material-term` on macOS
 and in `%APPDATA%\material-term` on Windows. The program reads the file when it starts.
+
+The colours are the standard ones of Material 3, or made from a colour, style and contrast of your own. To have those of
+an Android device, copy what this prints and choose "Paste JSON" in the settings:
+
+```sh
+adb shell settings get secure theme_customization_overlay_packages
+```
+
+It doesn't include the contrast. Devices older than Material 3 Expressive look the same with "Material 3" as the version.
+The 16 colours that programs choose from stay as they are.
 
 The opacity leaves text and the backgrounds that programs choose as they are. It needs a desktop that can show
 transparent windows, which on X11 takes a compositor.

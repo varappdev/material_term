@@ -87,6 +87,7 @@ internal fun SettingsPane(settings: Settings, onChange: (Settings) -> Unit, onCl
                         onChange(settings.copy(opacity = it))
                     }
                 }
+                ColorsGroup(settings, onChange)
                 Group("Cursor") {
                     val cursor = settings.cursor
                     Choice("Shape", CursorShape.entries, cursor.shape, CursorShape::label, position(0, 2)) {
@@ -128,7 +129,7 @@ private val CursorShape.label get() = when (this) {
 }
 
 @Composable
-private fun Group(name: String, items: @Composable () -> Unit) {
+internal fun Group(name: String, items: @Composable () -> Unit) {
     Text(
         name,
         Modifier.padding(start = 8.dp, top = 16.dp, bottom = 8.dp),
@@ -140,10 +141,10 @@ private fun Group(name: String, items: @Composable () -> Unit) {
 
 /** The shapes of an item in a [Group]. */
 @Composable
-private fun position(index: Int, count: Int): ListItemShapes = ListItemDefaults.segmentedShapes(index, count)
+internal fun position(index: Int, count: Int): ListItemShapes = ListItemDefaults.segmentedShapes(index, count)
 
 @Composable
-private fun <T> Choice(name: String, options: List<T>, chosen: T, label: (T) -> String, shapes: ListItemShapes, onChoose: (T) -> Unit) {
+internal fun <T> Choice(name: String, options: List<T>, chosen: T, label: (T) -> String, shapes: ListItemShapes, onChoose: (T) -> Unit) {
     SegmentedListItem(
         shapes,
         supportingContent = {
@@ -190,7 +191,7 @@ private fun Toggle(name: String, description: String, isOn: Boolean, shapes: Lis
 }
 
 @Composable
-private fun Number(
+internal fun Number(
     name: String,
     value: Int,
     range: IntRange,
@@ -215,27 +216,32 @@ private fun Number(
 
 @Composable
 private fun FontChoice(chosen: String?, shapes: ListItemShapes, onChoose: (String?) -> Unit) {
-    var isOpen by remember { mutableStateOf(false) }
     val installed by produceState(emptyList<String>()) { value = withContext(Dispatchers.IO) { monospaceFonts } }
+    Menu("Font", listOf(null) + installed, chosen, { it ?: AUTOMATIC }, shapes, onChoose)
+}
+
+/** For more options than a [Choice] has room for. */
+@Composable
+internal fun <T> Menu(name: String, options: List<T>, chosen: T, label: (T) -> String, shapes: ListItemShapes, onChoose: (T) -> Unit) {
+    var isOpen by remember { mutableStateOf(false) }
     Box {
         SegmentedListItem(
             onClick = { isOpen = true },
             shapes = shapes,
-            supportingContent = { Text(chosen ?: AUTOMATIC) },
+            supportingContent = { Text(label(chosen)) },
             trailingContent = { Icon(Icons.DropDown, contentDescription = null) },
-        ) { Text("Font") }
+        ) { Text(name) }
         DropdownMenuPopup(isOpen, { isOpen = false }) {
-            val fonts = listOf(null) + installed
             DropdownMenuGroup(MenuDefaults.groupShapes(), Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                fonts.forEachIndexed { index, font ->
+                options.forEachIndexed { index, option ->
                     SelectableDropdownMenuItem(
-                        selected = font == chosen,
+                        selected = option == chosen,
                         onClick = {
-                            onChoose(font)
+                            onChoose(option)
                             isOpen = false
                         },
-                        text = { Text(font ?: AUTOMATIC) },
-                        shapes = MenuDefaults.itemShape(index, fonts.size),
+                        text = { Text(label(option)) },
+                        shapes = MenuDefaults.itemShape(index, options.size),
                     )
                 }
             }
