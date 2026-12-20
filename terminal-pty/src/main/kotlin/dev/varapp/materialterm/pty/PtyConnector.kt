@@ -38,7 +38,10 @@ class PtyConnector(
 
     private fun start(size: TerminalSize): PtyProcess = PtyProcessBuilder(commandWithSize(size).toTypedArray())
         .setDirectory(directory)
-        .setEnvironment(environment + mapOf("TERM" to "xterm-256color", "COLORTERM" to "truecolor"))
+        .setEnvironment(
+            // The last one tells cargo and others that they can report their progress.
+            environment + mapOf("TERM" to "xterm-256color", "COLORTERM" to "truecolor", "TERM_FEATURES" to "P"),
+        )
         .setInitialColumns(size.columns)
         .setInitialRows(size.rows)
         .start()

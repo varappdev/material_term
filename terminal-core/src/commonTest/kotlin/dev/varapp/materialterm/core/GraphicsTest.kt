@@ -31,6 +31,7 @@ class GraphicsTest {
             }
 
             override fun titleChanged(title: String) {}
+            override fun progressChanged(progress: TerminalProgress?) {}
             override fun bell() {}
             override fun copy(text: String) {}
             override fun synchronizedUpdateChanged(active: Boolean) {}

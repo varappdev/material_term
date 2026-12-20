@@ -147,6 +147,7 @@ private fun WindowScope.App(command: List<String>) {
                         onOpenLink = { scope.launch(Dispatchers.IO) { openLink(it) } },
                         imageBitmap = ::skiaImageBitmap,
                     )
+                    ProgressBar(session, Modifier.align(Alignment.TopCenter).padding(horizontal = 8.dp))
                     SizeOverlay(session, Modifier.align(Alignment.Center))
                     SlidingSettings(showsSettings, store, ::toggleSettings, Modifier.align(Alignment.CenterEnd))
                 }

@@ -12,6 +12,7 @@ private const val ESC = "\u001B"
 class EmulatorTest {
     private val replies = mutableListOf<String>()
     private var title = ""
+    private var progress: TerminalProgress? = null
     private val copied = mutableListOf<String>()
 
     private fun terminal(columns: Int = 10, rows: Int = 4, history: Int = 100) = Emulator(
@@ -25,6 +26,10 @@ class EmulatorTest {
 
             override fun titleChanged(title: String) {
                 this@EmulatorTest.title = title
+            }
+
+            override fun progressChanged(progress: TerminalProgress?) {
+                this@EmulatorTest.progress = progress
             }
 
             override fun bell() {}
@@ -269,6 +274,24 @@ class EmulatorTest {
             listOf("$ESC[?62;22;52c", "$ESC[1;3R", "$ESC[?2026;2\$y", "$ESC[?9999;0\$y", "$ESC]11;rgb:1212/1313/1818$ESC\\"),
             replies,
         )
+    }
+
+    @Test
+    fun reportsProgress() {
+        fun after(text: String) = terminal().let { progress = null; it.feed(text); progress }
+        fun osc(value: String) = "$ESC]9;$value$ESC\\"
+        assertEquals(TerminalProgress(0.25f), after(osc("4;1;25")))
+        assertEquals(TerminalProgress(1f), after(osc("4;1;250")))
+        assertEquals(TerminalProgress(0f), after(osc("4;1")))
+        assertEquals(TerminalProgress(null), after(osc("4;3;0")))
+        assertEquals(TerminalProgress(0.5f, TerminalProgress.Status.Failed), after(osc("4;2;50")))
+        assertEquals(TerminalProgress(0.25f, TerminalProgress.Status.Failed), after(osc("4;1;25") + osc("4;2")))
+        assertEquals(TerminalProgress(0.25f, TerminalProgress.Status.Paused), after(osc("4;1;25") + osc("4;4;")))
+        assertEquals(TerminalProgress(null, TerminalProgress.Status.Paused), after(osc("4;4")))
+        for (end in listOf(osc("4;0"), osc("4;0;"), "${ESC}c")) assertNull(after(osc("4;1;25") + end))
+        for (other in listOf("4;9;1", "4;", "4", "Build finished", "42;1;50")) {
+            assertEquals(TerminalProgress(0.25f), after(osc("4;1;25") + osc(other)))
+        }
     }
 
     @Test

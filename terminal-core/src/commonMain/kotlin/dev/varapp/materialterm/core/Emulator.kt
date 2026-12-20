@@ -19,6 +19,9 @@ internal class Emulator(
     interface Listener {
         fun reply(text: String)
         fun titleChanged(title: String)
+
+        /** Null if there is nothing to report any more. */
+        fun progressChanged(progress: TerminalProgress?)
         fun bell()
 
         /** The program wants that text to be in the clipboard. */
@@ -117,6 +120,11 @@ internal class Emulator(
     private var sgrMouse = false
     private var pixelMouse = false
     private var pointerShape: PointerShape? = null
+    private var progress: TerminalProgress? = null
+        set(value) {
+            field = value
+            listener.progressChanged(value)
+        }
     private var alternateScroll = true
 
     private var newLineMode = false
@@ -523,6 +531,7 @@ internal class Emulator(
         sgrMouse = false
         pixelMouse = false
         pointerShape = null
+        progress = null
         link = null
         alternateScroll = true
         synchronizedUpdate = false
@@ -891,6 +900,7 @@ internal class Emulator(
                 }
             }
             8 -> openLink(value)
+            9 -> if (value.startsWith("4;")) setProgress(value.split(';'))
             10 -> setOrReport("10", value, palette.foreground) { palette = palette.copy(foreground = it) }
             11 -> setOrReport("11", value, palette.background) { palette = palette.copy(background = it) }
             12 -> setOrReport("12", value, palette.cursor) { palette = palette.copy(cursor = it) }
@@ -917,6 +927,20 @@ internal class Emulator(
         val uri = value.substringAfter(';', "")
         val id = value.substringBefore(';').split(':').firstOrNull { it.startsWith("id=") }?.drop(3)
         link = if (uri.isEmpty() || uri.length > MAX_URI) null else TerminalLink(uri, id?.ifEmpty { null })
+    }
+
+    /** Reads `4;status;percent`. Other uses of OSC 9 are notifications. */
+    private fun setProgress(parts: List<String>) {
+        val fraction = parts.getOrNull(2)?.toIntOrNull()?.let { it.coerceIn(0, 100) / 100f }
+        progress = when (parts[1]) {
+            "0" -> null
+            "1" -> TerminalProgress(fraction ?: 0f)
+            // These may leave out how far it is, which then stays as it was.
+            "2" -> TerminalProgress(fraction ?: progress?.fraction, TerminalProgress.Status.Failed)
+            "3" -> TerminalProgress(null)
+            "4" -> TerminalProgress(fraction ?: progress?.fraction, TerminalProgress.Status.Paused)
+            else -> return
+        }
     }
 
     /** Ignores `?`, with which programs ask for what is in the clipboard. */

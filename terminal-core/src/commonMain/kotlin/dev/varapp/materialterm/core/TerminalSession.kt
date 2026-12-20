@@ -65,6 +65,7 @@ class TerminalSession(
     private var connection: TerminalConnection? = null
 
     private val _title = MutableStateFlow("")
+    private val _progress = MutableStateFlow<TerminalProgress?>(null)
     private val _state = MutableStateFlow<SessionState>(SessionState.Connecting)
     private val _bells = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
@@ -78,6 +79,10 @@ class TerminalSession(
             override fun reply(text: String) = send(text)
             override fun titleChanged(title: String) {
                 _title.value = title
+            }
+
+            override fun progressChanged(progress: TerminalProgress?) {
+                _progress.value = progress
             }
 
             override fun bell() {
@@ -125,6 +130,12 @@ class TerminalSession(
 
     /** The title that the program has chosen. Empty until it does. */
     val title: StateFlow<String> = _title.asStateFlow()
+
+    /**
+     * How far the program is, for a progress bar. Null while it doesn't say, and after the session has ended. A
+     * program that crashes may leave the last one behind.
+     */
+    val progress: StateFlow<TerminalProgress?> = _progress.asStateFlow()
     val state: StateFlow<SessionState> = _state.asStateFlow()
     val bells: SharedFlow<Unit> = _bells.asSharedFlow()
 
@@ -140,6 +151,7 @@ class TerminalSession(
         job.invokeOnCompletion { cause ->
             commands.close()
             input.close()
+            _progress.value = null
             if (_state.value !is SessionState.Closed) {
                 _state.value = SessionState.Closed(cause.takeIf { it !is CancellationException })
             }
@@ -364,6 +376,7 @@ class TerminalSession(
                     isOpen = false
                     emulator.endSynchronizedUpdate()
                     publish()
+                    _progress.value = null
                     _state.value = SessionState.Closed(chunk.exceptionOrNull())
                     continue
                 }
@@ -387,6 +400,7 @@ class TerminalSession(
                             isOpen = false
                             emulator.endSynchronizedUpdate()
                             publish()
+                            _progress.value = null
                             _state.value = SessionState.Closed(cause)
                         }
                     }

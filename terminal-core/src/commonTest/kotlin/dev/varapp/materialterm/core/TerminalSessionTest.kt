@@ -102,6 +102,16 @@ class TerminalSessionTest {
     }
 
     @Test
+    fun forgetsTheProgressAtTheEnd() = sessionTest { session ->
+        session.resize(size)
+        connection.output.send("\u001B]9;4;1;40\u0007")
+        assertEquals(TerminalProgress(0.4f), session.progress.first { it != null })
+        connection.output.close()
+        session.state.first { it is SessionState.Closed }
+        assertEquals(null, session.progress.value)
+    }
+
+    @Test
     fun tellsWhyItCouldNotConnect() = sessionTest({ error("no such shell") }) { session ->
         session.resize(size)
         val state = assertIs<SessionState.Closed>(session.state.first { it is SessionState.Closed })

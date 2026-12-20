@@ -41,6 +41,10 @@ The size in columns and rows shows in the middle for a moment whenever it change
 Programs can copy to the clipboard with OSC 52, also through SSH, but not read it. They get all buttons and both
 directions of the wheel if they ask for the mouse.
 
+Programs that report their progress (OSC 9;4), such as cargo, get a wavy bar at the top. It is flat while they are paused
+and after they have failed. `TERM_FEATURES=P` tells them that they can. `printf '\e]9;4;1;60\a'; sleep 5` is a way to
+try it.
+
 Programs can show images with the [graphics protocol of kitty](https://sw.kovidgoyal.net/kitty/graphics-protocol/),
 including animations, Unicode placeholders and relative placements. `kitten icat picture.png` is a way to try it.
 They can't read images back. Images in shared memory only work on Linux, and files anywhere.
@@ -100,6 +104,22 @@ val session = TerminalSession(scope, connector = { size -> MyConnection(size) })
 
 Terminal(session, Modifier.fillMaxSize())
 ```
+
+`Terminal` doesn't draw a progress bar, so that yours can look and be where you like. `session.progress` is a `StateFlow`
+with what the program reports, and null while there is nothing to show. With Material, for example:
+
+```kotlin
+val progress by session.progress.collectAsState()
+
+progress?.let { (fraction, status) ->
+    val color = if (status == TerminalProgress.Status.Failed) colorScheme.error else colorScheme.primary
+    if (fraction == null) LinearProgressIndicator(color = color)
+    else LinearProgressIndicator({ fraction }, color = color)
+}
+```
+
+`ProgressBar.kt` in `:desktop-app` is the wavy one. The progress of a program that crashed stays until another
+one reports, unless your shell sends `\e]9;4;0\a` with its prompt.
 
 For Android:
 
