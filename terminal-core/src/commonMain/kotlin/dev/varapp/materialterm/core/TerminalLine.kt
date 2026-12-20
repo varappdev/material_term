@@ -101,13 +101,47 @@ internal class MutableLine(columns: Int) {
 
     /** Adds a code point without a width of its own to the character at [column]. */
     fun combine(column: Int, codePoint: Int) {
-        val lead = if (codePoints[column] == WIDE_TAIL && column > 0) column - 1 else column
+        val lead = leadOf(column)
         if (codePoints[lead] <= 0) return
         snapshot = null
         val all = clusters ?: arrayOfNulls<String>(columns).also { clusters = it }
         val text = all[lead] ?: StringBuilder(2).appendCodePoint(codePoints[lead]).toString()
         // Nothing legitimate is this long, and a stream of combining marks mustn't eat all memory.
         if (text.length < 32) all[lead] = StringBuilder(text).appendCodePoint(codePoint).toString()
+    }
+
+    /** The cell where the character at [column] starts. */
+    fun leadOf(column: Int): Int = if (column > 0 && codePoints[column] == WIDE_TAIL) column - 1 else column
+
+    /** Null unless the character has several code points. */
+    fun clusterAt(column: Int): String? = clusters?.get(column)
+
+    /** The same as [TerminalLine.textAt]. */
+    fun textAt(column: Int): String {
+        val codePoint = codePoints[column]
+        if (codePoint <= 0) return ""
+        return clusters?.get(column) ?: StringBuilder(2).appendCodePoint(codePoint).toString()
+    }
+
+    fun codePointAt(column: Int): Int = codePoints[column]
+
+    fun isWide(column: Int): Boolean = column + 1 < columns && codePoints[column + 1] == WIDE_TAIL
+
+    /** Lets the character at [column] take the next cell too. */
+    fun widen(column: Int) {
+        snapshot = null
+        splitWide(column + 2)
+        hasWide = true
+        put(column + 1, WIDE_TAIL, styles[column], extras?.get(column))
+    }
+
+    /** Puts the character at [sourceColumn] of [source] here, in two cells. */
+    fun setWide(column: Int, source: MutableLine, sourceColumn: Int) {
+        val text = source.textAt(sourceColumn)
+        val style = CellStyle(source.styles[sourceColumn])
+        set(column, source.codePoints[sourceColumn], 2, style, source.extras?.get(sourceColumn))
+        val all = clusters ?: arrayOfNulls<String>(columns).also { clusters = it }
+        all[column] = text
     }
 
     fun erase(from: Int, to: Int, style: CellStyle) {

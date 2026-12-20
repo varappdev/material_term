@@ -111,6 +111,63 @@ class EmulatorTest {
         assertEquals(2, line.widthAt(2))
     }
 
+    /** The characters of the first row, each with its width. */
+    private fun Emulator.cells() = frame().lines[0].let { line ->
+        (0 until line.length).filter { !line.isWideTail(it) }.map { line.textAt(it) to line.widthAt(it) }
+    }
+
+    private val family = "👩\u200D👩\u200D👧"
+    private val flag = "🇳🇱"
+    private val heart = "❤\uFE0F"
+
+    @Test
+    fun joinsClustersIfAsked() {
+        fun cells(text: String) = terminal(columns = 20).feed("$ESC[?2027h$text").cells()
+        assertEquals(listOf(family to 2, "a" to 1), cells(family + "a"))
+        assertEquals(listOf("👍🏽" to 2, "👍" to 2), cells("👍🏽👍"))
+        assertEquals(listOf(flag to 2, "🇧🇪" to 2, "🇩" to 1), cells("$flag🇧🇪🇩"))
+        assertEquals(listOf(heart to 2, "❤" to 1, "1\uFE0F\u20E3" to 2, "x\uFE0F" to 1), cells("$heart❤1\uFE0F\u20E3x\uFE0F"))
+        assertEquals(listOf("각" to 2, "가" to 2), cells("각가"))
+        assertEquals(listOf("क्षि" to 1, "क" to 1), cells("क्षिक"))
+        // A joiner only joins emoji.
+        assertEquals(listOf("a\u200D" to 1, "👩" to 2), cells("a\u200D👩"))
+        assertEquals(listOf("🇳" to 1, "🇱" to 1), terminal().feed(flag).cells())
+    }
+
+    @Test
+    fun movesTheCursorWithTheWidthOfAClusterThatGrows() {
+        fun terminal(columns: Int = 5) = this.terminal(columns).feed("$ESC[?2027h")
+        assertEquals(0 to 2, terminal().feed(heart).cursor())
+        val full = terminal().feed("abc$heart")
+        assertEquals(0 to 4, full.cursor())
+        assertEquals(listOf("abc$heart", "d"), full.feed("d").rows().take(2))
+        // It is in the last cell when it turns out to be wide.
+        val moved = terminal().feed("$ESC[31mabcd$heart$ESC[m")
+        assertEquals(listOf("abcd", heart), moved.rows().take(2))
+        assertEquals(1 to 2, moved.cursor())
+        assertEquals(moved.frame().lines[0].styleAt(0), moved.frame().lines[1].styleAt(1))
+        assertEquals("abcd$heart", moved.everything())
+        assertEquals("abcd$flag", terminal().feed("$ESC[?7l").feed("abcd$flag").rows()[0])
+        assertEquals(listOf(heart, "x"), terminal(2).feed("${heart}x").rows().take(2))
+        assertEquals("❤\uFE0F", terminal(1).feed(heart).rows()[0])
+        // What was there goes away, and moves on when inserting.
+        assertEquals("$heart c", terminal().feed("x漢c$ESC[H$heart").rows()[0])
+        assertEquals("${heart}abc", terminal().feed("abc$ESC[H$ESC[4h$heart").rows()[0])
+    }
+
+    @Test
+    fun repeatsWholeClusters() {
+        assertEquals("$flag$flag$flag", terminal().feed("$ESC[?2027h$flag$ESC[2b").rows()[0])
+        assertEquals("e\u0301e\u0301", terminal().feed("e\u0301$ESC[b").rows()[0])
+        assertEquals("aaa", terminal().feed("a$ESC[2b").rows()[0])
+    }
+
+    @Test
+    fun reportsWhetherItJoinsClusters() {
+        terminal().feed("$ESC[?2027\$p$ESC[?2027h$ESC[?2027\$p${ESC}c$ESC[?2027\$p")
+        assertEquals(listOf("$ESC[?2027;2\$y", "$ESC[?2027;1\$y", "$ESC[?2027;2\$y"), replies)
+    }
+
     @Test
     fun readsUtf8InPieces() {
         val terminal = terminal()
@@ -335,7 +392,7 @@ class EmulatorTest {
     @Test
     fun survivesNoise() {
         val random = kotlin.random.Random(1)
-        val pieces = listOf("$ESC[", "$ESC", ";", "?", "漢", "\u0301", "\n", "\r", "\t", "a", "bc", "$ESC]", "\u0007", "$ESC[?1049h", "$ESC[?1049l", "$ESC]8;;a:b\u0007", "$ESC]8;;\u0007", "$ESC[?6h", "$ESC[4h")
+        val pieces = listOf("$ESC[", "$ESC", ";", "?", "漢", "\u0301", "\n", "\r", "\t", "a", "bc", "$ESC]", "\u0007", "$ESC[?1049h", "$ESC[?1049l", "$ESC]8;;a:b\u0007", "$ESC]8;;\u0007", "$ESC[?6h", "$ESC[4h", "$ESC[?2027h", "$ESC[?2027l", "🇳", "❤", "\uFE0F", "👩", "\u200D", "🏽")
         val finals = "@ABCDEFGHIJKLMPSTXZ`abcdefghlmnrsu78M"
         repeat(300) {
             val terminal = terminal(1 + random.nextInt(12), 1 + random.nextInt(6), history = 20)
@@ -358,7 +415,7 @@ class EmulatorTest {
                     assertTrue(line.length <= frame.size.columns)
                     for (column in 0 until line.length) {
                         // Both halves of a wide character are always there.
-                        if (line.isWideTail(column)) assertEquals(2, cellWidth(line.codePointAt(column - 1)))
+                        if (line.isWideTail(column)) assertTrue(line.codePointAt(column - 1) > 0)
                         if (line.codePointAt(column) > 0 && cellWidth(line.codePointAt(column)) == 2) {
                             assertTrue(line.isWideTail(column + 1))
                         }

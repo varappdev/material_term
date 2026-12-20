@@ -9,7 +9,7 @@ internal fun cellWidth(codePoint: Int): Int = when {
     else -> 1
 }
 
-private fun IntArray.containsInRange(codePoint: Int): Boolean {
+internal fun IntArray.containsInRange(codePoint: Int): Boolean {
     var low = 0
     var high = size / 2 - 1
     while (low <= high) {

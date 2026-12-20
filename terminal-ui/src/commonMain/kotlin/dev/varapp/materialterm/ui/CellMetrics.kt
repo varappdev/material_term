@@ -23,6 +23,7 @@ internal class CellMetrics(private val measurer: TextMeasurer, private val plain
     val style: TextStyle
     private val styleWithoutLigatures: TextStyle
     private val fits = HashMap<Int, Boolean>()
+    private val fittingClusters = HashMap<String, Boolean>()
 
     init {
         val sample = measurer.measure("M".repeat(SAMPLE_LENGTH), plainStyle, softWrap = false)
@@ -44,9 +45,17 @@ internal class CellMetrics(private val measurer: TextMeasurer, private val plain
     }
 
     /** Whether the character is as wide as the others. It isn't if it comes from a fallback font. */
-    fun fitsCell(codePoint: Int, text: String): Boolean = codePoint in 0x20..0x7E || fits.getOrPut(codePoint) {
+    fun fitsCell(codePoint: Int, text: String): Boolean {
+        if (codePoint in 0x20..0x7E) return true
+        if (text.length == (if (codePoint < 0x10000) 1 else 2)) return fits.getOrPut(codePoint) { isOneCellWide(text) }
+        // There is no end to what can be combined.
+        if (fittingClusters.size >= MAX_CLUSTERS) fittingClusters.clear()
+        return fittingClusters.getOrPut(text) { isOneCellWide(text) }
+    }
+
+    private fun isOneCellWide(text: String): Boolean {
         val layout = measurer.measure(text, plainStyle, softWrap = false)
-        abs(layout.getLineRight(0) - advance) < advance * 0.02f
+        return abs(layout.getLineRight(0) - advance) < advance * 0.02f
     }
 
     fun terminalSize(size: IntSize): TerminalSize? {
@@ -67,6 +76,7 @@ internal class CellMetrics(private val measurer: TextMeasurer, private val plain
 
     private companion object {
         const val SAMPLE_LENGTH = 64
+        const val MAX_CLUSTERS = 4096
     }
 }
 

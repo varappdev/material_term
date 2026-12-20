@@ -47,6 +47,10 @@ Programs can tell all keys apart with the [keyboard protocol of kitty](https://s
 such as Tab from Ctrl+I, and learn when keys repeat and are released. They have to ask for it, as Neovim and fish do.
 The shortcuts above stay with the terminal. `kitten show-key -m kitty` shows what programs get.
 
+Programs that turn on mode 2027 get flags, skin tones, families and other characters of several code points as one
+character, in one or two cells. `printf '\e[?2027h'` does so in a shell, whose line editor may then lose track of the
+cursor after such a character.
+
 ## Settings
 
 Theme, font and its size, opacity of the background, cursor, length of the history, and the bell. Ctrl+, opens
@@ -84,10 +88,11 @@ For Android:
 
 ## What is missing
 
-- Characters of several code points with a width of their own, such as flags, skin tones and families. They
-  show as their parts, which is also how most programs count them.
+- Characters of several code points, such as flags, skin tones and families, show as their parts unless the program
+  turns on mode 2027. Most programs that don't also count them that way.
 - In the keyboard protocol of kitty: keys from F13 on, media keys, and the number pad as such without Num Lock. Keys
   that Compose has no name for, such as ß, count as another key with Shift if that types something unrelated.
 - Tabs and search.
 
-`tools/generate-width-table.py` writes the table of character widths again for a newer Unicode.
+`tools/generate-width-table.py` writes the tables of character widths and of what forms one
+character again for a newer Unicode. It downloads what Python doesn't have.

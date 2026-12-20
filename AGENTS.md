@@ -21,6 +21,8 @@ Bytes from a `TerminalConnection` → `VtParser` → `Emulator` → `Screen` →
 
 - **The grid**: every character starts at a whole multiple of `CellMetrics.width`. Text is laid out in runs as long
   as possible for speed, so anything that isn't exactly one cell wide gets a layout of its own.
+- **Clusters**: several code points share a cell only in mode 2027, because the program has to count widths the same
+  way. `joins` looks at the cell before the cursor. ASCII skips it, as `Emulator.print` is the hottest path.
 - **Row cache**: `TerminalRenderer` keeps prepared rows by `TerminalLine`. Whatever changes a row's look without
   changing its line, such as the palette or the cursor splitting a ligature, has to be handled outside that cache or
   clear it.

@@ -100,6 +100,11 @@ internal class Emulator(
     private var isLineDrawing = false
     private var lastPrinted = 0
 
+    /**
+     * Characters of several code points, such as flags, share their cells. Only if the program asks for it, because
+     * others count the width of each code point, and would lose track of the cursor.
+     */
+    private var graphemeClusters = false
     private var autoWrap = true
     private var originMode = false
     private var insertMode = false
@@ -285,9 +290,13 @@ internal class Emulator(
         val width = cellWidth(character)
         if (width == 0) {
             val target = if (wrapPending) column else column - 1
-            if (target >= 0) screen[row].combine(target, character)
+            if (target >= 0) {
+                screen[row].combine(target, character)
+                if (character == EMOJI_VARIATION && graphemeClusters) showAsEmoji(target)
+            }
             return
         }
+        if (graphemeClusters && character >= 0x300 && joinCluster(character)) return
         if (wrapPending && autoWrap) wrap()
         if (width > columns - column) {
             if (!autoWrap || width > columns) return
@@ -305,6 +314,62 @@ internal class Emulator(
             column = columns - 1
             wrapPending = true
         }
+    }
+
+    /** Adds the character to the one before the cursor if they belong together. */
+    private fun joinCluster(character: Int): Boolean {
+        val target = if (wrapPending) column else column - 1
+        if (target < 0) return false
+        val line = screen[row]
+        val lead = line.leadOf(target)
+        val first = line.codePointAt(lead)
+        if (first <= 0 || !joins(first, line.clusterAt(lead), character)) return false
+        line.combine(lead, character)
+        if (character in FLAG_LETTERS) widen(lead)
+        return true
+    }
+
+    private fun showAsEmoji(target: Int) {
+        val line = screen[row]
+        val lead = line.leadOf(target)
+        val text = line.textAt(lead)
+        // Only right behind a single character that has both looks.
+        if (text.length < 2 || text.last().code != EMOJI_VARIATION) return
+        val codePoint = line.codePointAt(lead)
+        if (text.length - 1 == (if (codePoint < 0x10000) 1 else 2) && NARROW_EMOJI_RANGES.containsInRange(codePoint)) widen(lead)
+    }
+
+    /** Gives the character right before the cursor a second cell. */
+    private fun widen(lead: Int) {
+        val line = screen[row]
+        if (line.isWide(lead)) return
+        if (lead + 1 < columns) {
+            if (insertMode) line.insertCells(lead + 1, 1, style)
+            line.widen(lead)
+            if (lead + 2 < columns) column = lead + 2 else {
+                column = columns - 1
+                wrapPending = true
+            }
+        } else if (autoWrap && columns >= 2) {
+            // It has to move to the next row, as if it had been wide from the beginning.
+            val moved = MutableLine(2).apply { setWide(0, line, lead) }
+            line.erase(lead, columns, style)
+            wrap()
+            if (insertMode) screen[row].insertCells(0, 2, style)
+            screen[row].setWide(0, moved, 0)
+            column = if (columns > 2) 2 else 1
+            wrapPending = columns == 2
+        }
+    }
+
+    /** Repeats the last character, with everything that has joined it. */
+    private fun repeatLast(count: Int) {
+        if (lastPrinted == 0) return
+        val target = if (wrapPending) column else column - 1
+        val line = screen[row]
+        val lead = if (target >= 0) line.leadOf(target) else 0
+        val cluster = if (target >= 0 && line.codePointAt(lead) == lastPrinted) line.textAt(lead) else null
+        repeat(count.coerceAtMost(columns * rows)) { cluster?.forEachCodePoint(::print) ?: print(lastPrinted) }
     }
 
     private fun wrap() {
@@ -449,6 +514,7 @@ internal class Emulator(
         alternateKeyboard.clear()
         softReset()
         autoWrap = true
+        graphemeClusters = false
         reversed = false
         newLineMode = false
         bracketedPaste = false
@@ -580,7 +646,7 @@ internal class Emulator(
                 wrapPending = false
             }
             'Z' -> backTab(count)
-            'b' -> if (lastPrinted != 0) repeat(count.coerceAtMost(columns * rows)) { print(lastPrinted) }
+            'b' -> repeatLast(count)
             'c' -> listener.reply("\u001B[?62;22;52c")
             'd' -> address(count - 1, column)
             'g' -> when (parameters.get(0)) {
@@ -776,6 +842,7 @@ internal class Emulator(
                 synchronizedUpdate = on
                 listener.synchronizedUpdateChanged(on)
             }
+            2027 -> graphemeClusters = on
         }
     }
 
@@ -797,6 +864,7 @@ internal class Emulator(
         1016 -> pixelMouse
         2004 -> bracketedPaste
         2026 -> synchronizedUpdate
+        2027 -> graphemeClusters
         else -> null
     }
 
