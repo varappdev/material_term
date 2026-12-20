@@ -145,6 +145,10 @@ internal class Emulator(
     private var palette = palette
     var defaultCursor = CursorStyle()
 
+    /** The family and the size in points, only for programs that ask, such as fastfetch. */
+    var fontName: String? = null
+    var fontPoints: Float? = null
+
     /** The first row in view while the terminal is scrolled back. */
     private var viewLine: Long? = null
 
@@ -992,14 +996,33 @@ internal class Emulator(
         }
     }.joinToString(";")
 
-    /** The names are in hexadecimal. */
+    /** The names and the values are in hexadecimal. */
     private fun reportCapabilities(names: List<String>) {
         for (name in names) {
             if (name.isEmpty() || !name.all { it.isLetterOrDigit() }) continue
-            // This is how Neovim finds out that it can use the clipboard through SSH.
-            val isClipboard = name.equals(CLIPBOARD_CAPABILITY, ignoreCase = true)
-            listener.reply(if (isClipboard) "\u001BP1+r$name=$CLIPBOARD_SEQUENCE\u001B\\" else "\u001BP0+r$name\u001B\\")
+            val value = capability(name)
+            listener.reply(if (value == null) "\u001BP0+r$name\u001B\\" else "\u001BP1+r$name=$value\u001B\\")
         }
+    }
+
+    private fun capability(hexName: String): String? {
+        val name = try {
+            hexName.hexToByteArray().decodeToString()
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        val value = when (name) {
+            "TN", "name" -> TERMINAL_NAME
+            "Co", "colors" -> "256"
+            "RGB" -> "8/8/8"
+            // This is how Neovim finds out that it can use the clipboard through SSH.
+            "Ms" -> CLIPBOARD_SEQUENCE
+            // Those of kitty.
+            "kitty-query-font_family" -> fontName
+            "kitty-query-font_size" -> fontPoints?.toString()
+            else -> null
+        }
+        return value?.encodeToByteArray()?.toHexString()
     }
 
     private inline fun setOrReport(command: String, value: String, current: Int, set: (Int) -> Unit) {
@@ -1034,9 +1057,9 @@ internal class Emulator(
         const val MAX_URI = 8192
         val BASE64 = Base64.Default.withPadding(Base64.PaddingOption.PRESENT_OPTIONAL)
 
-        /** `Ms`. */
-        const val CLIPBOARD_CAPABILITY = "4d73"
-        val CLIPBOARD_SEQUENCE = "\u001B]52;%p1%s;%p2%s\u0007".encodeToByteArray().toHexString()
+        /** The `TERM` that programs should have. */
+        const val TERMINAL_NAME = "xterm-256color"
+        const val CLIPBOARD_SEQUENCE = "\u001B]52;%p1%s;%p2%s\u0007"
 
         fun defaultTabStops(columns: Int) = BooleanArray(columns) { it % 8 == 0 }
     }

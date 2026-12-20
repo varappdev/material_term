@@ -15,19 +15,20 @@ import org.jetbrains.skia.FontMgr
 import java.io.IOException
 import org.jetbrains.skia.FontStyle as SkiaFontStyle
 
-internal class TerminalFont(val family: FontFamily, val platformStyle: PlatformTextStyle?)
+/** [name] is what fontconfig calls it, so that programs that ask for it can find it. */
+internal class TerminalFont(val name: String, val family: FontFamily, val platformStyle: PlatformTextStyle?)
 
 /** The font with that [name], or a good one if it is null or not installed. */
 @OptIn(ExperimentalTextApi::class)
 internal fun terminalFont(name: String?): TerminalFont {
     val installed = (listOfNotNull(name) + PREFERRED_FONTS).firstOrNull { FontMgr.default.matchFamily(it).count() > 0 }
-        ?: return TerminalFont(FontFamily.Monospace, rasterization(null))
+        ?: return TerminalFont("monospace", FontFamily.Monospace, rasterization(null))
     val family = FontFamily(
         listOf(FontWeight.Normal, FontWeight.Bold).flatMap { weight ->
             listOf(FontStyle.Normal, FontStyle.Italic).map { SystemFont(installed, weight, it) }
         },
     )
-    return TerminalFont(family, rasterization(installed))
+    return TerminalFont(installed, family, rasterization(installed))
 }
 
 /**

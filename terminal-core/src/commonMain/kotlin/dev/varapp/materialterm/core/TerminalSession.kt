@@ -174,6 +174,12 @@ class TerminalSession(
     /** How the cursor looks unless the program chooses something else. */
     fun setCursorStyle(style: CursorStyle) = command { emulator.defaultCursor = style }
 
+    /** The font that the terminal shows, with its size in points. Programs such as fastfetch ask for it. */
+    fun setFont(family: String, points: Float) = command {
+        emulator.fontName = family
+        emulator.fontPoints = points
+    }
+
     /** How many rows to remember after they have left the screen. Forgets the oldest if there are more. */
     fun setMaxHistory(rows: Int) {
         require(rows >= 0) { "The history can't have $rows rows" }

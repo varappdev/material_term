@@ -392,10 +392,29 @@ class EmulatorTest {
 
     @Test
     fun tellsThatItCanCopy() {
-        val terminal = terminal().feed("${ESC}P+q4d73;544e$ESC\\ok")
+        val terminal = terminal().feed("${ESC}P+q4d73;78797a$ESC\\ok")
         assertEquals("ok", terminal.rows()[0])
         val value = "1b5d35323b25703125733b257032257307"
-        assertEquals(listOf("${ESC}P1+r4d73=$value$ESC\\", "${ESC}P0+r544e$ESC\\"), replies)
+        assertEquals(listOf("${ESC}P1+r4d73=$value$ESC\\", "${ESC}P0+r78797a$ESC\\"), replies)
+    }
+
+    @Test
+    fun tellsItsNameColoursAndFont() {
+        fun hex(text: String) = text.encodeToByteArray().toHexString()
+        val names = listOf("TN", "Co", "RGB", "kitty-query-font_family", "kitty-query-font_size", "xyz")
+        val query = "${ESC}P+q${names.joinToString(";") { hex(it) }}$ESC\\"
+        val terminal = terminal().feed(query)
+        assertEquals(
+            listOf("1+r${hex("TN")}=${hex("xterm-256color")}", "1+r${hex("Co")}=${hex("256")}", "1+r${hex("RGB")}=${hex("8/8/8")}") +
+                names.drop(3).map { "0+r${hex(it)}" },
+            replies.map { it.removePrefix("${ESC}P").removeSuffix("$ESC\\") },
+        )
+        replies.clear()
+        terminal.fontName = "JetBrains Mono"
+        terminal.fontPoints = 10.5f
+        terminal.feed(query)
+        assertEquals("1+r${hex(names[3])}=${hex("JetBrains Mono")}", replies[3].removePrefix("${ESC}P").removeSuffix("$ESC\\"))
+        assertEquals("1+r${hex(names[4])}=${hex("10.5")}", replies[4].removePrefix("${ESC}P").removeSuffix("$ESC\\"))
     }
 
     @Test

@@ -174,6 +174,9 @@ val session = TerminalSession(scope, connector = { size -> MyConnection(size) })
 Terminal(session, Modifier.fillMaxSize())
 ```
 
+A `FontFamily` doesn't know its name, so `session.setFont(name, points)` tells programs that ask, such as fastfetch.
+They ask with XTGETTCAP for `kitty-query-font_family` and `kitty-query-font_size`, as they would ask kitty.
+
 `Terminal` doesn't draw a progress bar, so that yours can look and be where you like. `session.progress` is a `StateFlow`
 with what the program reports, and null while there is nothing to show. With Material, for example:
 

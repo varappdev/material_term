@@ -136,6 +136,7 @@ private fun WindowScope.App(command: List<String>) {
     LaunchedEffect(session, settings.cursor) { session.setCursorStyle(settings.cursor) }
     LaunchedEffect(session, settings.maxHistory) { session.setMaxHistory(settings.maxHistory) }
     val font = remember(settings.fontFamily) { terminalFont(settings.fontFamily) }
+    LaunchedEffect(session, font, settings.fontSize) { session.setFont(font.name, settings.fontSize) }
 
     var showsSettings by remember { mutableStateOf(false) }
     val terminalFocus = remember { FocusRequester() }
