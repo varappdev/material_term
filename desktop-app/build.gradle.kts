@@ -52,6 +52,8 @@ compose.desktop {
         jvmArgs("--enable-native-access=ALL-UNNAMED")
         // LWJGL otherwise uses a class that Java warns about on every start.
         jvmArgs("--add-exports", "java.base/jdk.internal.misc=ALL-UNNAMED")
+        // Java would otherwise let garbage pile up to a quarter of the memory. Images alone may take 640 MB.
+        jvmArgs("-Xmx1536m", "-XX:MaxNewSize=256m")
         // macOS only lets the first thread have windows.
         if (System.getProperty("os.name").startsWith("Mac")) jvmArgs("-XstartOnFirstThread")
 
