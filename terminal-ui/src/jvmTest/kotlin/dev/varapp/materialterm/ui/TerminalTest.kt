@@ -3,6 +3,7 @@
 
 package dev.varapp.materialterm.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
@@ -111,15 +112,16 @@ class TerminalTest {
         }
     }
 
-    private fun terminalTest(block: Scope.() -> Unit) = runComposeUiTest {
+    private fun terminalTest(backgroundOpacity: Float = 1f, block: Scope.() -> Unit) = runComposeUiTest {
         val scope = CoroutineScope(Dispatchers.Default)
         val session = TerminalSession(scope, { connection })
         setContent {
             CompositionLocalProvider(LocalClipboardManager provides clipboard) {
-                Box(Modifier.size(400.dp, 200.dp)) { 
+                Box(Modifier.size(400.dp, 200.dp).background(Color.Red)) {
                     Terminal(
                         session,
                         Modifier.size(400.dp, 200.dp).testTag("terminal"),
+                        backgroundOpacity = backgroundOpacity,
                         primarySelection = primarySelection,
                         onOpenLink = { opened += it },
                     )
@@ -279,6 +281,21 @@ class TerminalTest {
             assertEquals(color(palette.background), pixels[x, (cellHeight * 2.75f).toInt()], "half block at $x")
         }
         assertEquals(color(palette.background), pixels[399, 199])
+    }
+
+    @Test
+    fun letsOnlyTheDefaultBackgroundShowThrough() = terminalTest(backgroundOpacity = 0.5f) {
+        show("\u001B[?25l\u001B[41m \u001B[m█ \u001B[7m \u001B[m.", " █  .")
+        val pixels = terminal.captureToImage().toPixelMap()
+        fun at(column: Int) = pixels[((column + 0.5f) * cellWidth).toInt(), (cellHeight / 2).toInt()]
+        fun color(rgb: Int) = Color(0xFF000000.toInt() or rgb)
+        val palette = TerminalPalette.Dark
+        for ((column, rgb) in mapOf(0 to palette.indexed[1], 1 to palette.foreground, 3 to palette.foreground)) {
+            assertEquals(color(rgb), at(column), "column $column")
+        }
+        // Half of the red that is behind the terminal.
+        val background = color(palette.background)
+        assertTrue(abs(at(2).red - (1 + background.red) / 2) < 0.02f && abs(at(2).blue - background.blue / 2) < 0.02f, "${at(2)}")
     }
 
     @Test

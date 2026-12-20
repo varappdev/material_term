@@ -66,7 +66,14 @@ internal class TerminalRenderer(
     private var isReversed = false
     private var cachedColors: CellColors? = null
 
-    fun DrawScope.draw(frame: TerminalFrame, selection: TerminalSelection?, link: VisibleLink?, isFocused: Boolean, showCursor: Boolean) {
+    fun DrawScope.draw(
+        frame: TerminalFrame,
+        selection: TerminalSelection?,
+        link: VisibleLink?,
+        isFocused: Boolean,
+        showCursor: Boolean,
+        backgroundOpacity: Float,
+    ) {
         if (frame.palette != palette || frame.isReversed != isReversed) {
             rows.clear()
             split = null
@@ -76,7 +83,7 @@ internal class TerminalRenderer(
         }
         val colors = cachedColors!!
         val hasImages = frame.images.isNotEmpty()
-        drawRect(colors.defaultBackground)
+        drawRect(colors.defaultBackground, alpha = backgroundOpacity)
         if (hasImages) drawImages(frame, ImageLayer.BelowBackground)
 
         val lines = frame.lines

@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
 class SettingsStoreTest {
     private val directory: Path = Files.createTempDirectory("settings")
     private val file = directory.resolve("new/settings.properties")
-    private val changed = Settings(Theme.Dark, "Fönt = Mono", 20, CursorStyle(CursorShape.Bar, blinking = true), 1_000, bell = false)
+    private val changed = Settings(Theme.Dark, "Fönt = Mono", 20, 85, CursorStyle(CursorShape.Bar, blinking = true), 1_000, bell = false)
 
     @AfterTest
     fun cleanUp() {
@@ -46,8 +46,8 @@ class SettingsStoreTest {
     @Test
     fun ignoresWhatMakesNoSense() {
         file.parent.createDirectory()
-        file.writeText("theme=dark\nfont.size=900\ncursor.shape=Star\ncursor.blinking=maybe\nhistory.rows=lots\nother=1")
-        assertEquals(Settings(theme = Theme.Dark, fontSize = 32), SettingsStore(file).settings)
+        file.writeText("theme=dark\nfont.size=900\nbackground.opacity=-5\ncursor.shape=Star\ncursor.blinking=maybe\nhistory.rows=lots\nother=1")
+        assertEquals(Settings(theme = Theme.Dark, fontSize = 32, opacity = 0), SettingsStore(file).settings)
         file.writeText("theme=\\u12")
         assertEquals(Settings(), SettingsStore(file).settings)
     }

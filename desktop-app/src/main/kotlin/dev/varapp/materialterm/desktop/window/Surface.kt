@@ -18,7 +18,10 @@ import org.lwjgl.system.MemoryStack.stackPush
 import kotlin.math.roundToInt
 import org.jetbrains.skia.Surface as SkiaSurface
 
-/** A native window that Skia draws to with OpenGL. The size is in dp. The system draws its edges if [hasBorder]. */
+/**
+ * A native window that Skia draws to with OpenGL. The size is in dp. The system draws its edges if [hasBorder].
+ * What is behind it shows wherever nothing opaque is drawn.
+ */
 internal class Surface(title: String, width: Int, height: Int, hasBorder: Boolean) : AutoCloseable {
     val window: Long
     private val gl: Long
@@ -35,7 +38,8 @@ internal class Surface(title: String, width: Int, height: Int, hasBorder: Boolea
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE)
         SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0)
         SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8)
-        val flags = SDL_WINDOW_OPENGL or SDL_WINDOW_RESIZABLE or SDL_WINDOW_HIGH_PIXEL_DENSITY or
+        // SDL can't make a window transparent later, when the user changes the setting.
+        val flags = SDL_WINDOW_TRANSPARENT or SDL_WINDOW_OPENGL or SDL_WINDOW_RESIZABLE or SDL_WINDOW_HIGH_PIXEL_DENSITY or
             if (hasBorder) 0 else SDL_WINDOW_BORDERLESS
         window = SDL_CreateWindow(title, width, height, flags)
         checkSdl(window != 0L)
@@ -68,7 +72,7 @@ internal class Surface(title: String, width: Int, height: Int, hasBorder: Boolea
     /** Waits for the display if this is called more often than it shows frames. */
     fun draw(show: Boolean, content: (Canvas) -> Unit) {
         val target = target(size) ?: return
-        target.surface.canvas.clear(0xFF000000.toInt())
+        target.surface.canvas.clear(0)
         content(target.surface.canvas)
         target.surface.flushAndSubmit()
         if (show) checkSdl(SDL_GL_SwapWindow(window))

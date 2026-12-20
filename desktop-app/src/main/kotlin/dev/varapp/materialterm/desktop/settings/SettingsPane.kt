@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
@@ -47,6 +48,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.varapp.materialterm.core.CursorShape
@@ -76,9 +78,14 @@ internal fun SettingsPane(settings: Settings, onChange: (Settings) -> Unit, onCl
             }
             Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
                 Group("Appearance") {
-                    Choice("Theme", Theme.entries, settings.theme, Theme::label, position(0, 3)) { onChange(settings.copy(theme = it)) }
-                    FontChoice(settings.fontFamily, position(1, 3)) { onChange(settings.copy(fontFamily = it)) }
-                    FontSize(settings.fontSize, position(2, 3)) { onChange(settings.copy(fontSize = it)) }
+                    Choice("Theme", Theme.entries, settings.theme, Theme::label, position(0, 4)) { onChange(settings.copy(theme = it)) }
+                    FontChoice(settings.fontFamily, position(1, 4)) { onChange(settings.copy(fontFamily = it)) }
+                    Number("Font size", settings.fontSize, Settings.FONT_SIZES, step = 1, Int::toString, position(2, 4)) {
+                        onChange(settings.copy(fontSize = it))
+                    }
+                    Number("Background opacity", settings.opacity, Settings.OPACITIES, step = 5, { "$it%" }, position(3, 4)) {
+                        onChange(settings.copy(opacity = it))
+                    }
                 }
                 Group("Cursor") {
                     val cursor = settings.cursor
@@ -183,19 +190,27 @@ private fun Toggle(name: String, description: String, isOn: Boolean, shapes: Lis
 }
 
 @Composable
-private fun FontSize(size: Int, shapes: ListItemShapes, onChange: (Int) -> Unit) {
+private fun Number(
+    name: String,
+    value: Int,
+    range: IntRange,
+    step: Int,
+    label: (Int) -> String,
+    shapes: ListItemShapes,
+    onChange: (Int) -> Unit,
+) {
     val state = remember {
-        val sizes = Settings.FONT_SIZES
-        SliderState(size.toFloat(), sizes.last - sizes.first - 1, sizes.first.toFloat()..sizes.last.toFloat())
+        SliderState(value.toFloat(), (range.last - range.first) / step - 1, range.first.toFloat()..range.last.toFloat())
     }
-    state.value = size.toFloat()
+    state.value = value.toFloat()
     SegmentedListItem(
         shapes,
-        trailingContent = { Text("$size") },
+        // As wide for every number, because the slider gets the rest and would move under the mouse.
+        trailingContent = { Text(label(value), Modifier.widthIn(min = 32.dp), textAlign = TextAlign.End) },
         supportingContent = {
             Slider(state, { onChange(it.roundToInt()) })
         },
-    ) { Text("Font size") }
+    ) { Text(name) }
 }
 
 @Composable

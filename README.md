@@ -45,10 +45,13 @@ They can't read images back. Images in shared memory only work on Linux, and fil
 
 ## Settings
 
-Theme, font and its size, cursor, length of the history, and the bell. Ctrl+, opens them, and so does the gear in
-the title bar where there is one. They are kept in `~/.config/material-term/settings.properties` on Linux, in
-`~/Library/Application Support/material-term` on macOS and in `%APPDATA%\material-term` on Windows. The program
-reads the file when it starts.
+Theme, font and its size, opacity of the background, cursor, length of the history, and the bell. Ctrl+, opens
+them, and so does the gear in the title bar where there is one. They are kept in
+`~/.config/material-term/settings.properties` on Linux, in `~/Library/Application Support/material-term` on macOS
+and in `%APPDATA%\material-term` on Windows. The program reads the file when it starts.
+
+The opacity leaves text and the backgrounds that programs choose as they are. It needs a desktop that can show
+transparent windows, which on X11 takes a compositor.
 
 Ligatures show if the font has them, except across two colours and under the cursor.
 

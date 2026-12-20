@@ -12,6 +12,8 @@ internal data class Settings(
     val fontFamily: String? = null,
     /** In sp. */
     val fontSize: Int = 14,
+    /** Of the background, in percent. */
+    val opacity: Int = 100,
     val cursor: CursorStyle = CursorStyle(),
     /** In rows. */
     val maxHistory: Int = 10_000,
@@ -21,6 +23,7 @@ internal data class Settings(
         it["theme"] = theme.name
         it["font.family"] = fontFamily.orEmpty()
         it["font.size"] = fontSize.toString()
+        it["background.opacity"] = opacity.toString()
         it["cursor.shape"] = cursor.shape.name
         it["cursor.blinking"] = cursor.blinking.toString()
         it["history.rows"] = maxHistory.toString()
@@ -29,6 +32,7 @@ internal data class Settings(
 
     companion object {
         val FONT_SIZES = 8..32
+        val OPACITIES = 0..100
         val HISTORY_SIZES = listOf(1_000, 10_000, 100_000)
 
         /** Takes the default for everything that is missing or makes no sense, because people edit the file. */
@@ -39,6 +43,7 @@ internal data class Settings(
                 theme = text("theme").toEnum(default.theme),
                 fontFamily = text("font.family"),
                 fontSize = text("font.size")?.toIntOrNull()?.coerceIn(FONT_SIZES) ?: default.fontSize,
+                opacity = text("background.opacity")?.toIntOrNull()?.coerceIn(OPACITIES) ?: default.opacity,
                 cursor = CursorStyle(
                     text("cursor.shape").toEnum(default.cursor.shape),
                     text("cursor.blinking")?.toBooleanStrictOrNull() ?: default.cursor.blinking,

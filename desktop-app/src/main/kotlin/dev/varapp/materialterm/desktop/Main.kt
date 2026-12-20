@@ -30,9 +30,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -41,6 +44,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.varapp.materialterm.core.SessionState
@@ -107,15 +111,24 @@ private fun WindowScope.App(command: List<String>) {
             if (isShortcut && event.type == KeyEventType.KeyDown) toggleSettings()
             isShortcut
         }
-        Surface(Modifier.fillMaxSize().then(shortcuts), border = border) {
+        val opacity = settings.opacity / 100f
+        val background = MaterialTheme.colorScheme.surface.copy(alpha = opacity)
+        // Transparent, because two translucent backgrounds on top of each other would be less so.
+        Surface(
+            Modifier.fillMaxSize().then(shortcuts),
+            color = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = border,
+        ) {
             Column(Modifier.padding(if (border != null) border.width else 0.dp)) {
                 if (needsTitleBar) TitleBar(::toggleSettings)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     Terminal(
                         session,
-                        Modifier.fillMaxSize().padding(8.dp),
+                        Modifier.fillMaxSize().margin(8.dp, background),
                         fontFamily = font,
                         fontSize = settings.fontSize.sp,
+                        backgroundOpacity = opacity,
                         focusRequester = terminalFocus,
                         primarySelection = primarySelection,
                         onOpenLink = { scope.launch(Dispatchers.IO) { openLink(it) } },
@@ -131,6 +144,15 @@ private fun WindowScope.App(command: List<String>) {
         }
     }
 }
+
+/** A padding that is filled with [color], but not what is inside it. */
+private fun Modifier.margin(width: Dp, color: Color) = this
+    .drawBehind {
+        // Whole pixels, like the padding.
+        val inset = width.roundToPx().toFloat()
+        clipRect(inset, inset, size.width - inset, size.height - inset, ClipOp.Difference) { drawRect(color) }
+    }
+    .padding(width)
 
 @Composable
 private fun SlidingSettings(isVisible: Boolean, store: SettingsStore, onClose: () -> Unit, modifier: Modifier) {
