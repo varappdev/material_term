@@ -40,7 +40,7 @@ internal class ImageBitmaps(
             val loaded = withContext(Dispatchers.Default) {
                 toLoad.associateWith(createBitmap)
             }
-            for ((image, bitmap) in loaded) {
+            for ([image, bitmap] in loaded) {
                 if (cache.put(image, bitmap) == null) cachedBytes += imageBytes(image)
             }
         }

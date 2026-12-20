@@ -1,6 +1,5 @@
 package dev.varapp.materialterm.desktop.settings
 
-import dev.varapp.materialterm.core.CursorShape
 import dev.varapp.materialterm.core.CursorStyle
 import dev.varapp.materialterm.desktop.language.Language
 

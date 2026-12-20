@@ -17,7 +17,7 @@ internal fun ringBell() {
                 .start()
                 .waitFor()
             return
-        } catch (e: IOException) {
+        } catch (_: IOException) {
             // Not installed, so try the next one.
         }
     }

@@ -179,14 +179,14 @@ fabric.properties
 .idea/httpRequests
 http-client.private.env.json
 
-# Android studio 3.1+ serialized cache file
+# Android Studio 3.1+ serialized cache file
 .idea/caches/build_file_checksums.ser
 
 # Apifox Helper cache
 .idea/.cache/.Apifox_Helper
 .idea/ApifoxUploaderProjectSetting.xml
 
-# Github Copilot persisted session migrations, see: https://github.com/microsoft/copilot-intellij-feedback/issues/712#issuecomment-3322062215
+# GitHub Copilot persisted session migrations, see: https://github.com/microsoft/copilot-intellij-feedback/issues/712#issuecomment-3322062215
 .idea/**/copilot.data.migration.*.xml
 
 # Kubernetes Plugin
@@ -334,7 +334,7 @@ nohup.out
 __MACOSX/
 .AppleDouble
 .LSOverride
-Icon[]
+Icon[^ -~]
 
 # Resource forks
 ._*
@@ -355,7 +355,7 @@ Icon[]
 .file
 .disk_label*
 lost+found
-.HFS+ Private Directory Data[]
+.HFS+ Private Directory Data[^ -~]
 
 # Directories potentially created on remote AFP share
 .AppleDB

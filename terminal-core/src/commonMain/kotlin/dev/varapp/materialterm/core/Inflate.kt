@@ -148,7 +148,7 @@ private object HuffmanTables {
     private fun reverseBits(code: Int, length: Int): Int {
         var c = code
         var r = 0
-        for (i in 0 until length) {
+        repeat(length) {
             r = (r shl 1) or (c and 1)
             c = c ushr 1
         }

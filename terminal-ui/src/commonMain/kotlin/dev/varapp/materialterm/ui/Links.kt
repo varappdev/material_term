@@ -45,7 +45,7 @@ private fun TerminalFrame.addressAt(column: Int, row: Int): VisibleLink? {
         val covered = cells.subList(match.range.first, match.range.first + uri.length)
         if (target !in covered) continue
         val rows = covered.groupBy({ it.first }, { it.second })
-        return VisibleLink(uri, rows.flatMap { (index, columns) -> ranges(index, columns.distinct()) }, isHidden = false)
+        return VisibleLink(uri, rows.flatMap { [index, columns] -> ranges(index, columns.distinct()) }, isHidden = false)
     }
     return null
 }

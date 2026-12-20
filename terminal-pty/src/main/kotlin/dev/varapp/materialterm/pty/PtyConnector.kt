@@ -53,7 +53,7 @@ class PtyConnector(
      */
     private fun commandWithSize(size: TerminalSize): List<String> {
         if (isWindows) return command
-        val script = "stty rows ${size.rows} cols ${size.columns}; exec \"\$@\""
+        val script = "stty rows ${size.rows} cols ${size.columns}; exec \"$@\""
         return listOf("/bin/sh", "-c", script, "sh") + command
     }
 

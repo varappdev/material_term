@@ -230,7 +230,7 @@ internal class MutableLine(columns: Int) {
 
     /** Blanks the wide character that the boundary before [column] cuts in two. */
     private fun splitWide(column: Int) {
-        if (column <= 0 || column >= columns || codePoints[column] != WIDE_TAIL) return
+        if (column !in 1..<columns || codePoints[column] != WIDE_TAIL) return
         put(column - 1, 0, styles[column - 1])
         put(column, 0, styles[column])
     }

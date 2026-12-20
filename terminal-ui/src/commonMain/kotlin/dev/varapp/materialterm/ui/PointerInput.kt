@@ -137,7 +137,7 @@ internal class PointerHandler(
         if (MouseButton.Left !in pressed) {
             if (anchor != null) selected()
             anchor = null
-            val (column, row) = cell(position)
+            val [column, row] = cell(position)
             pressedLink?.let { if (frame.linkAt(column, row)?.uri == it.uri) openLink(it.uri) }
             pressedLink = null
         }
@@ -168,7 +168,7 @@ internal class PointerHandler(
     }
 
     private fun scroll(pixels: Float, position: Offset, event: PointerEvent) = scrollRows(pixels) { rows ->
-        val (column, row) = cell(position)
+        val [column, row] = cell(position)
         session.scroll(rows, column, row, event.modifiers())
     }
 
@@ -182,8 +182,8 @@ internal class PointerHandler(
 
     private fun report(action: MouseAction, button: MouseButton, event: PointerEvent, position: Offset) {
         reportedPosition = reportable(position)
-        val (column, row) = cell(position)
-        val (x, y) = pixel(position)
+        val [column, row] = cell(position)
+        val [x, y] = pixel(position)
         session.mouse(TerminalMouseEvent(action, button, column, row, event.modifiers(), x, y))
     }
 
@@ -206,7 +206,7 @@ internal class PointerHandler(
     )
 
     private fun wordAt(cell: Pair<Int, Int>): TerminalSelection? {
-        val (column, row) = cell
+        val [column, row] = cell
         val line = frame.lines[row]
         fun isWord(column: Int): Boolean {
             if (line.isWideTail(column)) return true

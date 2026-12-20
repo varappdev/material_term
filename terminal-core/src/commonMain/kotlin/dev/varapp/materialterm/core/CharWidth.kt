@@ -23,6 +23,8 @@ internal fun IntArray.containsInRange(codePoint: Int): Boolean {
     return false
 }
 
+// The JVM's StringBuilder has this as a member, which wins there, but common Kotlin hasn't.
+@Suppress("unused")
 internal fun StringBuilder.appendCodePoint(codePoint: Int): StringBuilder =
     if (codePoint < 0x10000) {
         append(codePoint.toChar())

@@ -241,7 +241,7 @@ class EmulatorTest {
         val terminal = terminal(columns = 10, rows = 6).feed("abcdefghijklmnopqr$ESC[1;8H")
         for (columns in listOf(3, 4, 7, 20, 5)) {
             terminal.resize(TerminalSize(columns, 6))
-            val (row, column) = terminal.cursor()
+            val [row, column] = terminal.cursor()
             assertEquals("h", terminal.frame().lines[row].textAt(column), "at $columns columns")
         }
     }
@@ -434,7 +434,7 @@ class EmulatorTest {
     @Test
     fun survivesNoise() {
         val random = kotlin.random.Random(1)
-        val pieces = listOf("$ESC[", "$ESC", ";", "?", "漢", "\u0301", "\n", "\r", "\t", "a", "bc", "$ESC]", "\u0007", "$ESC[?1049h", "$ESC[?1049l", "$ESC]8;;a:b\u0007", "$ESC]8;;\u0007", "$ESC[?6h", "$ESC[4h", "$ESC[?2027h", "$ESC[?2027l", "🇳", "❤", "\uFE0F", "👩", "\u200D", "🏽")
+        val pieces = listOf("$ESC[", ESC, ";", "?", "漢", "\u0301", "\n", "\r", "\t", "a", "bc", "$ESC]", "\u0007", "$ESC[?1049h", "$ESC[?1049l", "$ESC]8;;a:b\u0007", "$ESC]8;;\u0007", "$ESC[?6h", "$ESC[4h", "$ESC[?2027h", "$ESC[?2027l", "🇳", "❤", "\uFE0F", "👩", "\u200D", "🏽")
         val finals = "@ABCDEFGHIJKLMPSTXZ`abcdefghlmnrsu78M"
         repeat(300) {
             val terminal = terminal(1 + random.nextInt(12), 1 + random.nextInt(6), history = 20)
@@ -596,7 +596,7 @@ class InputEncoderTest {
         assertEquals("$ESC[13;1:3u", encode(10, TerminalKey.Enter, action = KeyAction.Release))
         // Without the flag for it, what is ambiguous stays so.
         assertEquals("\u0001", encode(2, a.copy(modifiers = ctrl)))
-        assertEquals("$ESC", encode(2, TerminalKey.Escape))
+        assertEquals(ESC, encode(2, TerminalKey.Escape))
     }
 
     @Test

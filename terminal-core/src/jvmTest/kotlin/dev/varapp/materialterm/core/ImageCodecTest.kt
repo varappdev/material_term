@@ -55,7 +55,7 @@ class ImageCodecTest {
                 BufferedImage(width, height, if (bits == 8) BufferedImage.TYPE_BYTE_INDEXED else BufferedImage.TYPE_BYTE_BINARY, model)
             }
         }
-        for ((kind, create) in images.withIndex()) for ((width, height) in listOf(1 to 1, 3 to 9, 13 to 5, 64 to 40)) {
+        for ([kind, create] in images.withIndex()) for ([width, height] in listOf(1 to 1, 3 to 9, 13 to 5, 64 to 40)) {
             val image = create(width, height)
             for (y in 0 until height) for (x in 0 until width) {
                 image.setRGB(x, y, if (random.nextInt(3) == 0) random.nextInt() else palette[(x / 4 + y) % 4])

@@ -109,7 +109,7 @@ internal class Screen(var size: TerminalSize, maxHistory: Int, val graphics: Gra
         val reflow = Reflow(newSize.columns)
         var newScreenLine = 0
         var newCursor = CellPosition(0, 0)
-        for ((index, line) in old.withIndex()) {
+        for ([index, line] in old.withIndex()) {
             if (index == history.size) newScreenLine = reflow.position(0).row
             if (index == oldCursorLine) newCursor = reflow.position(cursor.column)
             for (column in imageColumns[oldFirstLine + index].orEmpty()) {
@@ -142,7 +142,7 @@ internal class Screen(var size: TerminalSize, maxHistory: Int, val graphics: Gra
             when {
                 index < 0 -> newFirstLine + index to column
                 index >= old.size -> newFirstLine + rows.size + index - old.size to column
-                else -> newPositions.getValue(line to column).let { (row, newColumn) -> newFirstLine + row to newColumn }
+                else -> newPositions.getValue(line to column).let { [row, newColumn] -> newFirstLine + row to newColumn }
             }
         }
         return CellPosition(newCursor.row - start, newCursor.column.coerceAtMost(newSize.columns - 1))

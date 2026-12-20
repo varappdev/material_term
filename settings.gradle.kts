@@ -6,6 +6,8 @@ pluginManagement {
     }
 }
 
+// Incubating for years, but what Gradle recommends.
+@Suppress("UnstableApiUsage")
 dependencyResolutionManagement {
     repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
     repositories {

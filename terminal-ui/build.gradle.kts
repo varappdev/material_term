@@ -20,7 +20,6 @@ kotlin {
         }
         jvmTest.dependencies {
             implementation(kotlin("test"))
-            implementation(compose.desktop.currentOs)
             implementation(libs.compose.ui.test)
             implementation(project(":terminal-pty"))
         }

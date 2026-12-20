@@ -62,7 +62,7 @@ internal fun List<ColorTheme>.closest(id: String, isDark: Boolean): ColorTheme? 
     // Only like can be compared with like, so it looks for a similar theme that has a counterpart.
     return filter { it.has(!isDark) }
         .mapNotNull { similar -> similar.counterpart()?.let { similar to it } }
-        .minByOrNull { (similar, counterpart) ->
+        .minByOrNull { [similar, counterpart] ->
             similar.colors(!isDark).distanceTo(wanted) + TINT_WEIGHT * counterpart.colors(isDark).tintDistanceTo(wanted)
         }
         ?.second
@@ -76,7 +76,7 @@ private const val TINT_WEIGHT = 10
 internal data class ThemeColors(val palette: TerminalPalette, val accent: Int) {
     /** How different they look, for comparisons. Black and white of the 16 say little about a theme. */
     fun distanceTo(other: ThemeColors): Int =
-        characteristic().zip(other.characteristic()).sumOf { (a, b) -> squaredDistance(channels(a), channels(b)) }
+        characteristic().zip(other.characteristic()).sumOf { [a, b] -> squaredDistance(channels(a), channels(b)) }
 
     /** The same for the hue of the background, no matter how light it is. */
     fun tintDistanceTo(other: ThemeColors): Int = squaredDistance(tint(), other.tint())
@@ -113,7 +113,7 @@ private fun TomlTable.toThemeColors(name: String): ThemeColors {
 
 private fun channels(color: Int) = listOf(16, 8, 0).map { color shr it and 0xFF }
 
-private fun squaredDistance(a: List<Int>, b: List<Int>) = a.zip(b).sumOf { (x, y) -> (x - y) * (x - y) }
+private fun squaredDistance(a: List<Int>, b: List<Int>) = a.zip(b).sumOf { [x, y] -> (x - y) * (x - y) }
 
 private fun mix(from: Int, to: Int, fraction: Float): Int = listOf(16, 8, 0).sumOf { shift ->
     val start = from shr shift and 0xFF

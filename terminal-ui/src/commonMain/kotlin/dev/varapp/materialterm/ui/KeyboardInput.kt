@@ -189,7 +189,7 @@ internal class KeyboardHandler(private val session: TerminalSession) {
 
     /** Sends what the input method has made of the last key, or of something else. */
     fun type(text: String) {
-        val (key, event) = typing ?: return session.type(text)
+        val [key, event] = typing ?: return session.type(text)
         typing = null
         if (text.any { it.isISOControl() }) session.type(text) else send(key, event.copy(text = text))
     }

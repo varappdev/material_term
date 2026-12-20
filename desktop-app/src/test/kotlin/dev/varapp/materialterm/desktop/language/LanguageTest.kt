@@ -43,7 +43,7 @@ class LanguageTest {
             "pt-BR" to Language.BrazilianPortuguese,
             "it-IT" to null,
         )
-        assertEquals(expected, expected.mapValues { (tag, _) -> Language.closest(Locale.forLanguageTag(tag)) })
+        assertEquals(expected, expected.mapValues { [tag, _] -> Language.closest(Locale.forLanguageTag(tag)) })
         for (language in Language.entries) {
             assertEquals(language, Language.closest(language.locale))
             assertEquals(language, Language.withTag(language.tag.lowercase()))
@@ -82,7 +82,7 @@ class LanguageTest {
         }
         // Have only what differs.
         for (name in listOf("values-de-rCH", "values-en-rAU", "values-en-rCA", "values-en-rGB", "values-pt-rBR")) {
-            for ((key, placeholders) in strings(name)) assertEquals(all[key], placeholders, "$key in $name")
+            for ([key, placeholders] in strings(name)) assertEquals(all[key], placeholders, "$key in $name")
         }
     }
 
@@ -96,7 +96,7 @@ class LanguageTest {
         }
         try {
             val expected = listOf("Colors", "Colours", "Colours", "Colours", "Colores", "Couleurs", "Farben", "Farben", "Cores", "Cores", "颜色", "色彩", "色")
-            for ((language, text) in Language.entries.zip(expected)) {
+            for ([language, text] in Language.entries.zip(expected)) {
                 chosen = language
                 scene.render()
                 scene.render()

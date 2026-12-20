@@ -13,10 +13,9 @@ import java.nio.file.Path
 /** Whether the window has to draw its own title bar and edges. Windows, macOS and X11 do that for every window. */
 internal fun needsOwnTitleBar(videoDriver: String?): Boolean {
     System.getenv("MATERIAL_TERM_TITLE_BAR")?.let { return it != "0" }
-    if (videoDriver != "wayland") return false
-    return try {
+    return videoDriver == "wayland" && try {
         WaylandProbe().use { !it.isDecoratedByCompositor() }
-    } catch (e: IOException) {
+    } catch (_: IOException) {
         // A window without a title bar is better than one with two.
         false
     }

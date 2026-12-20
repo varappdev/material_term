@@ -15,6 +15,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -59,7 +60,7 @@ class ShellIntegrationTest {
     private val TerminalFrame.cursorStyle get() = cursor?.let { CursorStyle(it.shape, it.blinking) }
 
     private suspend fun TerminalSession.await(what: String, condition: (TerminalFrame) -> Boolean) {
-        withTimeoutOrNull(15_000) { frames.first(condition) }
+        withTimeoutOrNull(15.seconds) { frames.first(condition) }
             ?: error("No $what, but ${frames.value.cursorStyle} and:\n${frames.value.text.trimEnd()}")
     }
 
@@ -67,14 +68,14 @@ class ShellIntegrationTest {
     private suspend fun TerminalSession.returnsToTheSetting(output: String, variables: String) {
         await("prompt") { "ready>" in it.text }
         type("printf '\\033[4 q\\033]9;4;3\\007'; sleep 0.5; echo \"do\"ne $variables\r")
-        assertNotNull(withTimeoutOrNull(15_000) { progress.first { it != null } }, "The progress didn't show")
+        assertNotNull(withTimeoutOrNull(15.seconds) { progress.first { it != null } }, "The progress didn't show")
         await("output") { "done $output" in it.text }
         await("cursor of the settings") { it.cursorStyle == setting && it.text.trimEnd().endsWith("ready>") }
         forgetsTheProgress()
     }
 
     private suspend fun TerminalSession.forgetsTheProgress() {
-        withTimeoutOrNull(15_000) { progress.first { it == null } } ?: assertNull(progress.value, "The progress stayed")
+        withTimeoutOrNull(15.seconds) { progress.first { it == null } } ?: assertNull(progress.value, "The progress stayed")
     }
 
     @Test
@@ -137,7 +138,7 @@ class ShellIntegrationTest {
         run("pwsh", environment()) {
             await("prompt") { "good ready>" in it.text }
             type("[Console]::Write(\"\$([char]27)[4 q\$([char]27)]9;4;3\$([char]7)\"); Start-Sleep 0.5; 'do' + \"ne \$OWN\"; Get-Item /missing\r")
-            assertNotNull(withTimeoutOrNull(15_000) { progress.first { it != null } }, "The progress didn't show")
+            assertNotNull(withTimeoutOrNull(15.seconds) { progress.first { it != null } }, "The progress didn't show")
             await("output") { "done yes" in it.text }
             // The prompt of the user still learns how the command went.
             await("cursor of the settings") { it.cursorStyle == setting && it.text.trimEnd().endsWith("bad ready>") }

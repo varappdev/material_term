@@ -317,7 +317,7 @@ private class PngReader(
             val size = channels
             var src = start
             if (size == 4) {
-                for (column in 0 until columns) {
+                repeat(columns) {
                     rgba[dst] = rows[src]
                     rgba[dst + 1] = rows[src + 1]
                     rgba[dst + 2] = rows[src + 2]
@@ -326,7 +326,7 @@ private class PngReader(
                     dst += dstStep
                 }
             } else {
-                for (column in 0 until columns) {
+                repeat(columns) {
                     rgba[dst] = rows[src]
                     rgba[dst + 1] = rows[src + 1]
                     rgba[dst + 2] = rows[src + 2]

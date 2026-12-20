@@ -96,7 +96,7 @@ private fun rasterization(family: String?): PlatformTextStyle? {
     } catch (_: IOException) {
         return null
     }
-    val (antialias, hinting, hintStyle, autohint) = output.split('|').takeIf { it.size == 4 } ?: return null
+    val [antialias, hinting, hintStyle, autohint] = output.split('|').takeIf { it.size == 4 } ?: return null
     val hints = when {
         hinting == "False" -> FontHinting.None
         else -> when (hintStyle) {

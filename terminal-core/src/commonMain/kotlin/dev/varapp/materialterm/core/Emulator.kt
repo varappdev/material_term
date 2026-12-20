@@ -10,7 +10,7 @@ import kotlin.time.TimeSource
  */
 internal class Emulator(
     size: TerminalSize,
-    palette: TerminalPalette,
+    private var palette: TerminalPalette,
     maxHistory: Int,
     private val listener: Listener,
     maxImageBytes: Long = DEFAULT_MAX_IMAGE_BYTES,
@@ -142,7 +142,6 @@ internal class Emulator(
 
     /** What the user of the library chose. Programs may change [palette], and go back to this. */
     private var basePalette = palette
-    private var palette = palette
     var defaultCursor = CursorStyle()
 
     /** The family and the size in points, only for programs that ask, such as fastfetch. */
@@ -989,7 +988,7 @@ internal class Emulator(
         if (style.inverse) add("7")
         if (style.hidden) add("8")
         if (style.strikethrough) add("9")
-        for ((code, color) in listOf(38 to style.foreground, 48 to style.background, 58 to underlineColor)) {
+        for ([code, color] in listOf(38 to style.foreground, 48 to style.background, 58 to underlineColor)) {
             val value = color.value
             if (color.isIndexed) add("$code:5:$value")
             else if (!color.isDefault) add("$code:2::${value shr 16}:${(value shr 8) and 0xFF}:${value and 0xFF}")
@@ -1055,7 +1054,7 @@ internal class Emulator(
 
         const val MAX_TITLE = 4096
         const val MAX_URI = 8192
-        val BASE64 = Base64.Default.withPadding(Base64.PaddingOption.PRESENT_OPTIONAL)
+        val BASE64 = Base64.withPadding(Base64.PaddingOption.PRESENT_OPTIONAL)
 
         /** The `TERM` that programs should have. */
         const val TERMINAL_NAME = "xterm-256color"

@@ -373,7 +373,7 @@ class TerminalTest {
         fun at(column: Int) = pixels[((column + 0.5f) * cellWidth).toInt(), (cellHeight / 2).toInt()]
         fun color(rgb: Int) = Color(0xFF000000.toInt() or rgb)
         val palette = TerminalPalette.Dark
-        for ((column, rgb) in mapOf(0 to palette.indexed[1], 1 to palette.foreground, 3 to palette.foreground)) {
+        for ([column, rgb] in mapOf(0 to palette.indexed[1], 1 to palette.foreground, 3 to palette.foreground)) {
             assertEquals(color(rgb), at(column), "column $column")
         }
         // Half of the red that is behind the terminal.
@@ -484,8 +484,8 @@ class TerminalTest {
             }
             return maxRed to maxGreen
         }
-        val (r0, g0) = peakColor(0)
-        val (r1, g1) = peakColor(1)
+        val [r0, g0] = peakColor(0)
+        val [r1, g1] = peakColor(1)
         assertTrue(r0 > 0.7f && g0 < 0.2f, "col 0 expected red, got r=$r0 g=$g0")
         assertTrue(g1 > 0.7f && r1 < 0.2f, "col 1 expected green, got r=$r1 g=$g1")
     }

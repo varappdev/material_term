@@ -327,7 +327,7 @@ internal fun Number(
 
 @Composable
 private fun FontChoice(chosen: String?, shapes: ListItemShapes, onChoose: (String?) -> Unit) {
-    val installed by produceState(emptyList<String>()) { value = withContext(Dispatchers.IO) { monospaceFonts } }
+    val installed by produceState(emptyList()) { value = withContext(Dispatchers.IO) { monospaceFonts } }
     val options = listOf(null) + installed
     Menu(stringResource(Res.string.font), options, chosen, { it ?: stringResource(Res.string.automatic_font) }, shapes, onChoose)
 }

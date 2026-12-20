@@ -35,7 +35,7 @@ internal fun Modifier.verticalWheelScroll(state: ScrollState) = this
                     if (remaining * delta < 0) remaining = 0f
                     remaining += delta * WHEEL_STEP.toPx()
                     if (glide?.isActive == true) continue
-                    glide = launch {
+                    glide = this@coroutineScope.launch {
                         try {
                             state.glide({ remaining }) { remaining = it }
                         } finally {

@@ -25,6 +25,7 @@ import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
 import java.util.Properties
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.nameWithoutExtension
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
@@ -131,7 +132,7 @@ internal class SettingsStore(private val file: Path = defaultFile()) {
                     reload()
                     val first = runInterruptible(Dispatchers.IO) { service.take() }
                     // Some editors empty the file before they write it.
-                    delay(50)
+                    delay(50.milliseconds)
                     for (key in generateSequence(first) { service.poll() }) {
                         key.pollEvents()
                         key.reset()

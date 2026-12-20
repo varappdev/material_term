@@ -118,7 +118,7 @@ internal class TextInput(private val window: Long) {
         val length = text.codePointCount(0, text.length)
         request.editText {
             // Compose counts from the end of the text if it is positive, and from the start otherwise.
-            if (cursor < 0 || cursor >= length) setComposingText(text, 1) else setComposingText(text, text.offsetByCodePoints(0, cursor) - text.length + 1)
+            if (cursor !in 0..<length) setComposingText(text, 1) else setComposingText(text, text.offsetByCodePoints(0, cursor) - text.length + 1)
         }
     }
 
@@ -135,7 +135,7 @@ internal class TextInput(private val window: Long) {
         if (area == this.area) return
         this.area = area
         stackPush().use { stack ->
-            val (x, y, width, height) = area
+            val [x, y, width, height] = area
             SDL_SetTextInputArea(window, SDL_Rect.malloc(1, stack).x(x).y(y).w(width).h(height), 0)
         }
     }

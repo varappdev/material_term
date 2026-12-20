@@ -26,6 +26,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -197,10 +199,10 @@ class SettingsStoreTest {
     @Test
     fun noticesNewThemes() = runBlocking {
         val store = SettingsStore(file)
-        suspend fun waitForName(name: String) = withTimeout(20_000) { while (store.themes.none { it.name == name }) delay(10) }
+        suspend fun waitForName(name: String) = withTimeout(20.seconds) { while (store.themes.none { it.name == name }) delay(10.milliseconds) }
         val watching = launch { store.watch() }
         // So that it is watching already.
-        delay(200)
+        delay(200.milliseconds)
         val theme = file.resolveSibling("themes").createDirectories().resolve("mine.toml")
         theme.writeText(theme("First"))
         waitForName("First")
@@ -216,10 +218,10 @@ class SettingsStoreTest {
         file.parent.createDirectory()
         file.createSymbolicLinkPointingTo(target)
         val store = SettingsStore(file)
-        suspend fun waitForSize(size: Float) = withTimeout(20_000) { while (store.settings.fontSize != size) delay(10) }
+        suspend fun waitForSize(size: Float) = withTimeout(20.seconds) { while (store.settings.fontSize != size) delay(10.milliseconds) }
         val watching = launch { store.watch() }
         // So that it is watching already.
-        delay(200)
+        delay(200.milliseconds)
         target.writeText("font.size = 21")
         waitForSize(21f)
         // Like editors that write a new file.

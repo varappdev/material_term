@@ -23,6 +23,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.measureTime
 import kotlinx.coroutines.CoroutineScope
@@ -59,7 +60,7 @@ class PtyConnectorTest {
         session.resize(TerminalSize(100, 30))
         session.type("ünïcode")
         session.awaitText("ünïcode")
-        delay(200)
+        delay(200.milliseconds)
         session.press(TerminalKey.Enter)
         session.awaitText("got ünïcode")
         session.awaitText("30 100")
@@ -72,7 +73,7 @@ class PtyConnectorTest {
         val script = "import fcntl, struct, termios; print(struct.unpack('4H', fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8))))"
         ptyTest("/bin/sh", "-c", "read x; python3 -c \"$script\"") { session ->
             session.resize(TerminalSize(90, 20, 9, 18))
-            delay(200)
+            delay(200.milliseconds)
             session.press(TerminalKey.Enter)
             session.awaitText("(20, 90, 810, 360)")
         }
@@ -116,13 +117,13 @@ class PtyConnectorTest {
         val pid = Regex("pid=(\\d+)").find(session.awaitText("pid=").text())!!.groupValues[1].toLong()
         assertNotNull(ProcessHandle.of(pid).orElse(null))
         session.close()
-        while (ProcessHandle.of(pid).map { it.isAlive }.orElse(false)) delay(20)
+        while (ProcessHandle.of(pid).filter { it.isAlive }.isPresent) delay(20.milliseconds)
     }
 
     @Test
     fun interruptsAFlood() = ptyTest("/bin/sh", "-c", "trap 'exit 0' INT; while :; do echo flood; done") { session ->
         session.awaitText("flood")
-        delay(300)
+        delay(300.milliseconds)
         session.type('c', KeyModifiers(ctrl = true))
         assertTrue(measureTime { session.awaitEnd() } < 3.seconds)
     }

@@ -231,15 +231,6 @@ internal object InputEncoder {
         }
     }
 
-    private fun StringBuilder.appendCodePoint(codePoint: Int) {
-        if (codePoint < 0x10000) {
-            append(codePoint.toChar())
-        } else {
-            append((0xD800 + ((codePoint - 0x10000) shr 10)).toChar())
-            append((0xDC00 + (codePoint and 0x3FF)).toChar())
-        }
-    }
-
     private fun classicKey(key: TerminalKey, modifiers: KeyModifiers, applicationCursor: Boolean, newLineMode: Boolean): String {
         val alt = if (modifiers.alt) ESC else ""
         return when (key) {
@@ -316,7 +307,7 @@ internal object InputEncoder {
         val flags = (event.modifiers.code shl 2) + if (event.action == MouseAction.Move) 32 else 0
         if (encoding != MouseEncoding.Old) {
             val final = if (event.action == MouseAction.Release) 'm' else 'M'
-            val (x, y) = if (encoding == MouseEncoding.SgrPixels) event.x to event.y else event.column to event.row
+            val [x, y] = if (encoding == MouseEncoding.SgrPixels) event.x to event.y else event.column to event.row
             return "$ESC[<${event.button.code + flags};${x + 1};${y + 1}$final".encodeToByteArray()
         }
         // The old encoding has one byte for each number, and doesn't tell which button was released.

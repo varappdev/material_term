@@ -135,11 +135,7 @@ internal class StoredImage(
         if (steps.isEmpty()) return Pixels(width, height, base!!)
         if (base == null && steps.size == 1 && content.isWhole(width, height)) return content.pixels
         val byteCount = width * height * 4
-        val rgba = if (base != null) {
-            base.copyOf(byteCount)
-        } else {
-            ByteArray(byteCount).also { fillRgba(it, steps.last().background) }
-        }
+        val rgba = base?.copyOf(byteCount) ?: ByteArray(byteCount).also { fillRgba(it, steps.last().background) }
         val canvas = Pixels(width, height, rgba)
         for (index in steps.indices.reversed()) steps[index].run { canvas.draw(pixels, x, y, overwrites) }
         return canvas

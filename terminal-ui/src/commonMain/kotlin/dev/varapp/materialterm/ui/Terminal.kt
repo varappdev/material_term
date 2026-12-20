@@ -59,6 +59,7 @@ import dev.varapp.materialterm.core.TerminalImage
 import dev.varapp.materialterm.core.TerminalPalette
 import dev.varapp.materialterm.core.TerminalSelection
 import dev.varapp.materialterm.core.TerminalSession
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -122,7 +123,7 @@ fun Terminal(
     var hoveredCell by remember(session) { mutableStateOf<Pair<Int, Int>?>(null) }
     // Follows the output, so that the link is always the one that is under the mouse now.
     val hoveredLink by remember(session) {
-        derivedStateOf { hoveredCell?.let { (column, row) -> frame.value.linkAt(column, row) } }
+        derivedStateOf { hoveredCell?.let { [column, row] -> frame.value.linkAt(column, row) } }
     }
     val pointerShape by remember(session) {
         derivedStateOf {
@@ -146,7 +147,7 @@ fun Terminal(
         session.frames.map { it.cursor }.distinctUntilChanged().collectLatest { cursor ->
             isCursorOn = true
             while (cursor?.blinking == true) {
-                delay(CURSOR_BLINK_MILLIS)
+                delay(CURSOR_BLINK)
                 isCursorOn = !isCursorOn
             }
         }
@@ -297,4 +298,4 @@ private fun InputField(
     )
 }
 
-private const val CURSOR_BLINK_MILLIS = 530L
+private val CURSOR_BLINK = 530.milliseconds

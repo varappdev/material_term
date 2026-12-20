@@ -22,7 +22,7 @@ internal fun openLink(address: String) {
             .redirectOutput(ProcessBuilder.Redirect.DISCARD)
             .redirectError(ProcessBuilder.Redirect.DISCARD)
             .start()
-    } catch (e: URISyntaxException) {
+    } catch (_: URISyntaxException) {
         System.err.println("Not an address: $address")
     } catch (e: IOException) {
         System.err.println("Can't open $address: ${e.message}")

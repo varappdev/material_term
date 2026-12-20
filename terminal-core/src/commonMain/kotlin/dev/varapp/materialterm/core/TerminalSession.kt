@@ -336,7 +336,7 @@ class TerminalSession(
         }
     }
 
-    private suspend inline fun runCatchingIo(block: () -> Unit) {
+    private inline fun runCatchingIo(block: () -> Unit) {
         try {
             block()
         } catch (e: CancellationException) {

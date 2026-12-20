@@ -18,7 +18,7 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
-// Like compose.desktop.currentOs, for the computer that builds it.
+// For the computer that builds it.
 val lwjglNatives = run {
     val system = System.getProperty("os.name")
     val isArm = System.getProperty("os.arch") in setOf("aarch64", "arm64")
@@ -33,7 +33,8 @@ val lwjglNatives = run {
 dependencies {
     implementation(project(":terminal-ui"))
     implementation(project(":terminal-pty"))
-    implementation(compose.desktop.currentOs)
+    implementation(libs.compose.ui)
+    implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     implementation(libs.compose.resources)
     implementation(libs.compose.ui.tooling.preview)
@@ -77,6 +78,7 @@ compose.desktop {
 
 // Everything but Java, for packages that use the one of the system.
 tasks.register<Sync>("packageFiles") {
+    description = "Gathers the app's files without Java, for packages that use the system's."
     val directory = layout.buildDirectory.dir("package-files")
     val options = compose.desktop.application.jvmArgs.toList()
     into(directory)

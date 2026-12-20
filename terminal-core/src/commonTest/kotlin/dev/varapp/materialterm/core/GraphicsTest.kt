@@ -123,7 +123,7 @@ class GraphicsTest {
         val data = Base64.encode(pixels(20, 40, 0x123456))
         val terminal = terminal()
         val parts = data.chunked(400)
-        for ((index, part) in parts.withIndex()) {
+        for ([index, part] in parts.withIndex()) {
             assertTrue(terminal.images().isEmpty())
             val keys = if (index == 0) "a=T,i=5,f=24,s=20,v=40," else ""
             terminal.feed("${ESC}_G${keys}m=${if (index < parts.lastIndex) 1 else 0};$part$ESC\\")

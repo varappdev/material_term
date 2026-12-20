@@ -1,4 +1,4 @@
-@file:OptIn(InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
+@file:OptIn(InternalComposeUiApi::class)
 @file:Suppress("DEPRECATION") // LocalClipboardManager, which Terminal uses.
 
 package dev.varapp.materialterm.desktop.window
@@ -8,7 +8,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -202,7 +201,7 @@ private class Window(
 
     /** Tells SDL what the left mouse button does at [point]. It leaves out the edges that can't be resized now. */
     private fun hitTest(point: Long): Int {
-        val (x, y) = SDL_Point.create(point).run { x() to y() }
+        val [x, y] = SDL_Point.create(point).run { x() to y() }
         val scale = surface.pixelsPerUnit
         val position = Offset(x * scale, y * scale)
         if (!isMaximised) {

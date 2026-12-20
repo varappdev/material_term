@@ -33,7 +33,7 @@ internal fun SizeOverlay(session: TerminalSession, modifier: Modifier) {
     LaunchedEffect(session) {
         // A new window gets its size in several steps, which is nothing that the user does.
         delay(STARTING_TIME)
-        session.frames.map { it.size.columns to it.size.rows }.distinctUntilChanged().drop(1).collectLatest { (columns, rows) ->
+        session.frames.map { it.size.columns to it.size.rows }.distinctUntilChanged().drop(1).collectLatest { [columns, rows] ->
             text = "$columns × $rows"
             isVisible = true
             delay(VISIBLE_TIME)

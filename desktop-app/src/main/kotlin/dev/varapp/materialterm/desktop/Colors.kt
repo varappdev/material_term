@@ -97,7 +97,7 @@ internal fun ThemeColors.toColorScheme(): ColorScheme {
 
 /** As the guidelines for accessibility of the web define it. */
 internal fun contrast(a: Color, b: Color): Float {
-    val (dark, light) = listOf(a.luminance(), b.luminance()).sorted()
+    val [dark, light] = listOf(a.luminance(), b.luminance()).sorted()
     return (light + 0.05f) / (dark + 0.05f)
 }
 

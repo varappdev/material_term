@@ -108,7 +108,7 @@ internal class Graphics(private val host: Host) {
     private var upload: Upload? = null
     private var nextId = FIRST_OWN_ID
 
-    /** Does what the [command] says. Returns how far that moves the cursor, or null if it stays. */
+    /** Does what the command in [bytes] says. Returns how far that moves the cursor, or null if it stays. */
     fun execute(bytes: ByteArray, start: Int, end: Int, site: Site): Extent? {
         val command = scratchCommand
         if (!command.parseInto(bytes, start, end)) return null
@@ -578,7 +578,7 @@ internal class Graphics(private val host: Host) {
         for (i in placements.indices) {
             val placement = placements[i]
             if (placement.isVirtual) continue
-            val (line, column) = position(placement) { corners?.get(it)?.run { topLine + row to this.column } } ?: continue
+            val [line, column] = position(placement) { corners?.get(it)?.run { topLine + row to this.column } } ?: continue
             val row = line - topLine
             val extent = placement.extent(size)
             val from = (row + placement.hiddenAbove).coerceIn(0, size.rows.toLong()).toInt()
@@ -857,7 +857,7 @@ internal class Graphics(private val host: Host) {
         for (i in placements.indices) {
             val placement = placements[i]
             if (!placement.isAnchored) continue
-            val (line, column) = move(placement.line, placement.column)
+            val [line, column] = move(placement.line, placement.column)
             placement.line = line
             placement.column = column
         }
@@ -891,7 +891,7 @@ internal class Graphics(private val host: Host) {
         image.updateBytes()
         makeRoom(image)
         if (image.bytes > host.maxImageBytes) {
-            if (edited != null) edited.content = previous!! else image.frames.removeLast()
+            if (edited != null) edited.content = previous!! else image.frames.removeAt(image.frames.lastIndex)
             image.updateBytes()
             fail("ENOSPC", "Too many frames")
         }
@@ -989,7 +989,7 @@ internal class Graphics(private val host: Host) {
         const val FIRST_OWN_ID = 0x800000L
         val EMPTY_BYTES = ByteArray(0)
         val FORMATS = listOf(8L, 16L, 24L, 32L, 100L)
-        val BASE64 = Base64.Default.withPadding(Base64.PaddingOption.PRESENT_OPTIONAL)
+        val BASE64 = Base64.withPadding(Base64.PaddingOption.PRESENT_OPTIONAL)
         val PLACEMENT_ORDER = compareBy<Pair<StoredImage, ImagePlacement>>({ it.second.z }, { it.first.id })
 
         const val TRANSMISSION_KEYS = "tofsvSON"

@@ -16,7 +16,6 @@ internal fun PtyProcess.resize(size: TerminalSize) {
 }
 
 private interface CLibrary : Library {
-    @Suppress("FunctionName")
     fun ioctl(descriptor: Int, request: NativeLong, vararg arguments: Any): Int
 }
 

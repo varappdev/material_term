@@ -88,7 +88,7 @@ internal class GraphicsCommand private constructor(
                 if ((SIGNED_MASK and bit) != 0L) {
                     if (number < Int.MIN_VALUE.toLong() || number > Int.MAX_VALUE.toLong()) return false
                 } else {
-                    if (number < 0L || number > 0xFFFFFFFFL) return false
+                    if (number !in 0L..0xFFFFFFFFL) return false
                 }
                 number
             }

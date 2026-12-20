@@ -74,6 +74,7 @@ import dev.varapp.materialterm.desktop.window.WindowScope
 import dev.varapp.materialterm.desktop.window.runWindow
 import dev.varapp.materialterm.pty.PtyConnector
 import dev.varapp.materialterm.ui.Terminal
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -170,7 +171,7 @@ private fun WindowScope.App(command: List<String>) {
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 border = border,
             ) {
-                Column(Modifier.padding(if (border != null) border.width else 0.dp)) {
+                Column(Modifier.padding(border?.width ?: 0.dp)) {
                     if (needsTitleBar) TitleBar(::toggleSettings)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         Terminal(
@@ -247,7 +248,7 @@ private fun SaveChanges(store: SettingsStore) {
     LaunchedEffect(store) {
         snapshotFlow { store.settings }.collectLatest {
             // A slider changes them many times in a row.
-            delay(500)
+            delay(500.milliseconds)
             withContext(Dispatchers.IO) { store.save() }
         }
     }

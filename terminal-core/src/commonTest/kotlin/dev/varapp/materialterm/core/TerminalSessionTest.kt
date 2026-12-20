@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
@@ -145,12 +146,12 @@ class TerminalSessionTest {
         session.resize(size)
         connection.output.send("ready")
         session.awaitLine("ready")
-        delay(200)
+        delay(200.milliseconds)
         repeat(50) {
             val digit = it % 10
             connection.output.send("$digit\u001B[?2026l\u001B[?2026h\u001B[H\u001B[2J${(digit + 1) % 10}")
             session.frameShown()
-            delay(2)
+            delay(2.milliseconds)
             val text = session.frames.value.lines[0].text()
             assertTrue(text == "ready" || text.length == 2 && text[0] == text[1], "showed $text")
         }
@@ -168,7 +169,7 @@ class TerminalSessionTest {
         val counter = launch { session.frames.collect { frames++ } }
         repeat(200) {
             connection.output.send("\r\u001B[K$it")
-            delay(1)
+            delay(1.milliseconds)
         }
         session.awaitLine("199")
         counter.cancelAndJoin()
