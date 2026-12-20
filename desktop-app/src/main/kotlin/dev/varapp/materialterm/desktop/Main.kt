@@ -144,6 +144,7 @@ private fun WindowScope.App(command: List<String>) {
                         onOpenLink = { scope.launch(Dispatchers.IO) { openLink(it) } },
                         imageBitmap = ::skiaImageBitmap,
                     )
+                    SizeOverlay(session, Modifier.align(Alignment.Center))
                     SlidingSettings(showsSettings, store, ::toggleSettings, Modifier.align(Alignment.CenterEnd))
                 }
                 (state as? SessionState.Closed)?.cause?.let { cause ->

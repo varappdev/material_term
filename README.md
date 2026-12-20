@@ -36,6 +36,8 @@ of Compose may need changes there.
 | Ctrl+click | Open a link: an address in the text, or what a program has marked as one (OSC 8) |
 | Shift+mouse | Select text, scroll, paste, or open links (with Ctrl) while a program uses the mouse |
 
+The size in columns and rows shows in the middle for a moment whenever it changes.
+
 Programs can copy to the clipboard with OSC 52, also through SSH, but not read it. They get all buttons and both
 directions of the wheel if they ask for the mouse.
 
