@@ -81,8 +81,12 @@ theme = "dark"
 
 [font]
 family = "JetBrainsMono Nerd Font"
-size = 14
+size = 11
 ```
+
+The size of the font is in points, as in kitty and other programs, and can have a fraction such as `11.25`. A point is
+1/72 of an inch, and an inch 96 pixels times the scale of the display. Hinting and antialiasing follow fontconfig where
+there is one.
 
 A `settings.properties` of an earlier version is taken over once, and not used after that.
 

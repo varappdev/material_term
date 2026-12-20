@@ -18,8 +18,8 @@ internal data class Settings(
     val colors: CustomColors = CustomColors(),
     /** Null to pick one that is installed. */
     val fontFamily: String? = null,
-    /** In sp. */
-    val fontSize: Int = 14,
+    /** In points, as in other programs: 1/72 of an inch, with 96 dots per inch times the scale of the display. */
+    val fontSize: Float = 11f,
     /** Of the background, in percent. */
     val opacity: Int = 100,
     val cursor: CursorStyle = CursorStyle(),
@@ -42,7 +42,8 @@ internal data class Settings(
         "colors.contrast" to colors.contrast,
         "colors.spec" to colors.spec.name.lowercase(),
         "font.family" to fontFamily.orEmpty(),
-        "font.size" to fontSize,
+        // As people write them, without ".0".
+        "font.size" to (fontSize.toInt().takeIf { it.toFloat() == fontSize } ?: fontSize),
         "background.opacity" to opacity,
         "cursor.shape" to cursor.shape.name.lowercase(),
         "cursor.blinking" to cursor.blinking,
@@ -50,7 +51,8 @@ internal data class Settings(
     )
 
     companion object {
-        val FONT_SIZES = 8..32
+        val FONT_SIZES = 6f..24f
+        const val FONT_SIZE_STEP = 0.5f
         val OPACITIES = 0..100
         val HISTORY_SIZES = listOf(1_000, 10_000, 100_000)
 
@@ -76,7 +78,8 @@ internal data class Settings(
                     spec = text("colors.spec").toEnum(default.colors.spec),
                 ),
                 fontFamily = text("font.family"),
-                fontSize = text("font.size")?.toIntOrNull()?.coerceIn(FONT_SIZES) ?: default.fontSize,
+                fontSize = text("font.size")?.toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(FONT_SIZES)
+                    ?: default.fontSize,
                 opacity = text("background.opacity")?.toIntOrNull()?.coerceIn(OPACITIES) ?: default.opacity,
                 cursor = CursorStyle(
                     text("cursor.shape").toEnum(default.cursor.shape),

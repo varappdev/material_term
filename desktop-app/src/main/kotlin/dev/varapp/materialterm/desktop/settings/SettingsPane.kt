@@ -80,6 +80,7 @@ import dev.varapp.materialterm.desktop.resources.system
 import dev.varapp.materialterm.desktop.resources.terminal
 import dev.varapp.materialterm.desktop.resources.theme
 import dev.varapp.materialterm.desktop.resources.underline
+import java.text.NumberFormat
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -134,8 +135,9 @@ internal fun SettingsPane(
                         stringResource(Res.string.font_size),
                         settings.fontSize,
                         Settings.FONT_SIZES,
-                        step = 1,
-                        { it.toString() },
+                        Settings.FONT_SIZE_STEP,
+                        // The file may have any size, such as 11.25.
+                        NumberFormat.getInstance().apply { maximumFractionDigits = 2 }.format(settings.fontSize),
                         position(3, 5),
                     ) { onChange(settings.copy(fontSize = it)) }
                     Number(
@@ -277,17 +279,31 @@ internal fun Number(
     label: @Composable (Int) -> String,
     shapes: ListItemShapes,
     onChange: (Int) -> Unit,
+) = Number(name, value.toFloat(), range.first.toFloat()..range.last.toFloat(), step.toFloat(), label(value), shapes) {
+    onChange(it.roundToInt())
+}
+
+/** A number from [range] in steps of [step]. */
+@Composable
+internal fun Number(
+    name: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    step: Float,
+    label: String,
+    shapes: ListItemShapes,
+    onChange: (Float) -> Unit,
 ) {
     val state = remember {
-        SliderState(value.toFloat(), (range.last - range.first) / step - 1, range.first.toFloat()..range.last.toFloat())
+        SliderState(value, ((range.endInclusive - range.start) / step).roundToInt() - 1, range)
     }
-    state.value = value.toFloat()
+    state.value = value
     SegmentedListItem(
         shapes,
         // As wide for every number, because the slider gets the rest and would move under the mouse.
-        trailingContent = { Text(label(value), Modifier.widthIn(min = 40.dp), textAlign = TextAlign.End) },
+        trailingContent = { Text(label, Modifier.widthIn(min = 40.dp), textAlign = TextAlign.End) },
         supportingContent = {
-            Slider(state, { onChange(it.roundToInt()) })
+            Slider(state, { onChange(range.start + ((it - range.start) / step).roundToInt() * step) })
         },
     ) { Text(name) }
 }

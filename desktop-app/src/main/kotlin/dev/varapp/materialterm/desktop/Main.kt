@@ -170,8 +170,10 @@ private fun WindowScope.App(command: List<String>) {
                         Terminal(
                             session,
                             Modifier.fillMaxSize().margin(8.dp, background),
-                            fontFamily = font,
-                            fontSize = settings.fontSize.sp,
+                            fontFamily = font.family,
+                            platformStyle = font.platformStyle,
+                            // sp are pixels at a scale of 1, where there are 96 to an inch, and points 72.
+                            fontSize = (settings.fontSize * 96 / 72).sp,
                             backgroundOpacity = opacity,
                             // Programs can choose another one, which doesn't fade.
                             backgroundColor = { if (it == colors.surface) shownColors.value.surface else it },

@@ -41,7 +41,7 @@ class SettingsStoreTest {
         "my-theme",
         CustomColors(0x5A2F7B, 0x00FF09, Variant.CMF, contrast = -50, SpecVersion.SPEC_2021),
         "Fönt = Mono",
-        20,
+        20.5f,
         85,
         CursorStyle(CursorShape.Bar, blinking = true),
         1_000,
@@ -87,8 +87,15 @@ class SettingsStoreTest {
             """.trimIndent(),
         )
         val store = SettingsStore(file)
-        assertEquals(Settings(theme = Theme.Dark, colors = CustomColors(contrast = 100), fontSize = 32), store.settings)
+        assertEquals(Settings(theme = Theme.Dark, colors = CustomColors(contrast = 100), fontSize = 24f), store.settings)
         assertNull(store.problem)
+    }
+
+    @Test
+    fun readsFractionalFontSizes() {
+        file.parent.createDirectory()
+        file.writeText("font.size = 11.25")
+        assertEquals(Settings(fontSize = 11.25f), SettingsStore(file).settings)
     }
 
     @Test
@@ -96,7 +103,7 @@ class SettingsStoreTest {
         file.parent.createDirectory()
         file.writeText("# Mine\ntheme = \"dark\" # at night\n\n# Large\n[font]\nsize = 20 # points\nother = 1\n# The end\n")
         val store = SettingsStore(file)
-        store.settings = store.settings.copy(fontSize = 21)
+        store.settings = store.settings.copy(fontSize = 21f)
         store.save()
         assertEquals(
             "# Mine\ntheme = \"dark\" # at night\n\n# Large\n[font]\nother = 1\n# The end\nsize = 21 # points\n",
@@ -109,9 +116,9 @@ class SettingsStoreTest {
         val store = SettingsStore(file)
         file.parent.createDirectory()
         file.writeText("theme = \"dark\"\nfont.size = 20")
-        store.settings = store.settings.copy(fontSize = 10)
+        store.settings = store.settings.copy(fontSize = 10f)
         store.reload()
-        assertEquals(Settings(theme = Theme.Dark, fontSize = 10), store.settings)
+        assertEquals(Settings(theme = Theme.Dark, fontSize = 10f), store.settings)
         store.save()
         assertEquals(store.settings, SettingsStore(file).settings)
     }
@@ -127,14 +134,14 @@ class SettingsStoreTest {
         assertEquals(Res.string.in_line, reason.resource)
         assertEquals(2, reason.arguments.last())
         assertEquals(Theme.Dark, store.settings.theme)
-        store.settings = store.settings.copy(fontSize = 10)
+        store.settings = store.settings.copy(fontSize = 10f)
         store.save()
         assertEquals("# Mine\ntheme = light", file.readText())
 
         file.writeText("theme = \"light\"")
         store.reload()
         assertNull(store.problem)
-        assertEquals(Settings(theme = Theme.Light, fontSize = 10), store.settings)
+        assertEquals(Settings(theme = Theme.Light, fontSize = 10f), store.settings)
     }
 
     @Test
@@ -142,7 +149,7 @@ class SettingsStoreTest {
         file.parent.createDirectory()
         file.resolveSibling("settings.properties").writeText("theme=Dark\ncolors.seed=\\#5A2F7B\ncolors.style=CMF\nfont.size=20")
         val store = SettingsStore(file)
-        val expected = Settings(theme = Theme.Dark, colors = CustomColors(0x5A2F7B, CustomColors().secondSeed, Variant.CMF), fontSize = 20)
+        val expected = Settings(theme = Theme.Dark, colors = CustomColors(0x5A2F7B, CustomColors().secondSeed, Variant.CMF), fontSize = 20f)
         assertEquals(expected, store.settings)
         store.save()
         file.resolveSibling("settings.properties").deleteExisting()
@@ -209,17 +216,17 @@ class SettingsStoreTest {
         file.parent.createDirectory()
         file.createSymbolicLinkPointingTo(target)
         val store = SettingsStore(file)
-        suspend fun waitForSize(size: Int) = withTimeout(20_000) { while (store.settings.fontSize != size) delay(10) }
+        suspend fun waitForSize(size: Float) = withTimeout(20_000) { while (store.settings.fontSize != size) delay(10) }
         val watching = launch { store.watch() }
         // So that it is watching already.
         delay(200)
         target.writeText("font.size = 21")
-        waitForSize(21)
+        waitForSize(21f)
         // Like editors that write a new file.
         directory.resolve("other").apply { writeText("font.size = 22") }.moveTo(file, overwrite = true)
-        waitForSize(22)
+        waitForSize(22f)
         file.deleteExisting()
-        waitForSize(14)
+        waitForSize(Settings().fontSize)
         watching.cancelAndJoin()
     }
 
