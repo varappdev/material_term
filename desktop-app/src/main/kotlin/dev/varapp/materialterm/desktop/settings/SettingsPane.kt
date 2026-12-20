@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenuGroup
@@ -84,7 +83,7 @@ internal fun SettingsPane(
                 Text("Settings", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmallEmphasized)
                 FilledTonalIconButton(onClose, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Close, "Close the settings") }
             }
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+            Column(Modifier.verticalWheelScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
                 Group("Appearance") {
                     Choice("Theme", Theme.entries, settings.theme, Theme::label, position(0, 4)) { onChange(settings.copy(theme = it)) }
                     FontChoice(settings.fontFamily, position(1, 4)) { onChange(settings.copy(fontFamily = it)) }
@@ -240,7 +239,7 @@ internal fun <T> Menu(name: String, options: List<T>, chosen: T, label: (T) -> S
             trailingContent = { Icon(Icons.DropDown, contentDescription = null) },
         ) { Text(name) }
         DropdownMenuPopup(isOpen, { isOpen = false }) {
-            DropdownMenuGroup(MenuDefaults.groupShapes(), Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+            DropdownMenuGroup(MenuDefaults.groupShapes(), Modifier.heightIn(max = 320.dp).verticalWheelScroll(rememberScrollState())) {
                 options.forEachIndexed { index, option ->
                     SelectableDropdownMenuItem(
                         selected = option == chosen,
