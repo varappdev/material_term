@@ -8,19 +8,28 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectory
 import kotlin.io.path.createSymbolicLinkPointingTo
+import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
 import kotlin.io.path.isSymbolicLink
 import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.moveTo
+import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 class SettingsStoreTest {
     private val directory: Path = Files.createTempDirectory("settings")
-    private val file = directory.resolve("new/settings.properties")
+    private val file = directory.resolve("new/settings.toml")
     private val changed = Settings(
         Theme.Dark,
         hasCustomColors = true,
@@ -58,11 +67,98 @@ class SettingsStoreTest {
     @Test
     fun ignoresWhatMakesNoSense() {
         file.parent.createDirectory()
-        file.writeText("theme=dark\nfont.size=900\nbackground.opacity=-5\ncursor.shape=Star\ncursor.blinking=maybe\nhistory.rows=lots\nother=1\n" +
-            "colors.seed=red\ncolors.style=Star\ncolors.contrast=500\ncolors.spec=1")
-        assertEquals(Settings(theme = Theme.Dark, colors = CustomColors(contrast = 100), fontSize = 32, opacity = 0), SettingsStore(file).settings)
-        file.writeText("theme=\\u12")
-        assertEquals(Settings(), SettingsStore(file).settings)
+        file.writeText(
+            """
+            theme = "DARK"
+            bell = "no"
+            background = 5
+            other = 1
+            font.size = 900
+            cursor = { shape = "Star", blinking = "maybe" }
+            history.rows = [1]
+            colors = { seed = "red", style = "Star", contrast = 500, spec = 1 }
+            """.trimIndent(),
+        )
+        val store = SettingsStore(file)
+        assertEquals(Settings(theme = Theme.Dark, colors = CustomColors(contrast = 100), fontSize = 32), store.settings)
+        assertNull(store.problem)
+    }
+
+    @Test
+    fun leavesTheRestOfTheFileAlone() {
+        file.parent.createDirectory()
+        file.writeText("# Mine\ntheme = \"dark\" # at night\n\n# Large\n[font]\nsize = 20 # points\nother = 1\n# The end\n")
+        val store = SettingsStore(file)
+        store.settings = store.settings.copy(fontSize = 21)
+        store.save()
+        assertEquals(
+            "# Mine\ntheme = \"dark\" # at night\n\n# Large\n[font]\nother = 1\n# The end\nsize = 21 # points\n",
+            file.readText().trim() + "\n",
+        )
+    }
+
+    @Test
+    fun mergesChangesFromBothSides() {
+        val store = SettingsStore(file)
+        file.parent.createDirectory()
+        file.writeText("theme = \"dark\"\nfont.size = 20")
+        store.settings = store.settings.copy(fontSize = 10)
+        store.reload()
+        assertEquals(Settings(theme = Theme.Dark, fontSize = 10), store.settings)
+        store.save()
+        assertEquals(store.settings, SettingsStore(file).settings)
+    }
+
+    @Test
+    fun doesNotTouchAFileWithAMistake() {
+        file.parent.createDirectory()
+        file.writeText("theme = \"dark\"")
+        val store = SettingsStore(file)
+        file.writeText("# Mine\ntheme = light")
+        store.reload()
+        assertTrue(store.problem.orEmpty().endsWith("in line 2"), store.problem)
+        assertEquals(Theme.Dark, store.settings.theme)
+        store.settings = store.settings.copy(fontSize = 10)
+        store.save()
+        assertEquals("# Mine\ntheme = light", file.readText())
+
+        file.writeText("theme = \"light\"")
+        store.reload()
+        assertNull(store.problem)
+        assertEquals(Settings(theme = Theme.Light, fontSize = 10), store.settings)
+    }
+
+    @Test
+    fun takesOverTheFileOfEarlierVersions() {
+        file.parent.createDirectory()
+        file.resolveSibling("settings.properties").writeText("theme=Dark\ncolors.seed=\\#5A2F7B\ncolors.style=CMF\nfont.size=20")
+        val store = SettingsStore(file)
+        val expected = Settings(theme = Theme.Dark, colors = CustomColors(0x5A2F7B, CustomColors().secondSeed, Variant.CMF), fontSize = 20)
+        assertEquals(expected, store.settings)
+        store.save()
+        file.resolveSibling("settings.properties").deleteExisting()
+        assertEquals(expected, SettingsStore(file).settings)
+    }
+
+    @Test
+    fun noticesChanges() = runBlocking {
+        val target = directory.resolve("target")
+        target.writeText("font.size = 20")
+        file.parent.createDirectory()
+        file.createSymbolicLinkPointingTo(target)
+        val store = SettingsStore(file)
+        suspend fun waitForSize(size: Int) = withTimeout(20_000) { while (store.settings.fontSize != size) delay(10) }
+        val watching = launch { store.watch() }
+        // So that it is watching already.
+        delay(200)
+        target.writeText("font.size = 21")
+        waitForSize(21)
+        // Like editors that write a new file.
+        directory.resolve("other").apply { writeText("font.size = 22") }.moveTo(file, overwrite = true)
+        waitForSize(22)
+        file.deleteExisting()
+        waitForSize(14)
+        watching.cancelAndJoin()
     }
 
     @Test

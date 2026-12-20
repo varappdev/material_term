@@ -57,8 +57,20 @@ cursor after such a character.
 
 Theme, colours, font and its size, opacity of the background, cursor, length of the history, and the bell. Ctrl+, opens
 them, and so does the gear in the title bar where there is one. They are kept in
-`~/.config/material-term/settings.properties` on Linux, in `~/Library/Application Support/material-term` on macOS
-and in `%APPDATA%\material-term` on Windows. The program reads the file when it starts.
+`~/.config/material-term/settings.toml` on Linux, in `~/Library/Application Support/material-term` on macOS
+and in `%APPDATA%\material-term` on Windows. Changes to the file show as soon as
+it is saved, and a mistake in it shows at the bottom of the window. The settings pane only writes what you change there,
+and keeps your comments, but it sorts the keys.
+
+```toml
+theme = "dark"
+
+[font]
+family = "JetBrainsMono Nerd Font"
+size = 14
+```
+
+A `settings.properties` of an earlier version is taken over once, and not used after that.
 
 The colours are the standard ones of Material 3, or made from a colour, style and contrast of your own. To have those of
 an Android device, copy what this prints and choose "Paste JSON" in the settings:

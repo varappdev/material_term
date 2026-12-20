@@ -81,6 +81,7 @@ private fun WindowScope.App(command: List<String>) {
     val store = remember { SettingsStore() }
     val settings = store.settings
     SaveChanges(store)
+    LaunchedEffect(store) { store.watch() }
     val session = remember {
         TerminalSession(scope, PtyConnector(command.ifEmpty { PtyConnector.defaultShell() }), inflate = ::jvmInflate)
     }
@@ -146,13 +147,17 @@ private fun WindowScope.App(command: List<String>) {
                     SizeOverlay(session, Modifier.align(Alignment.Center))
                     SlidingSettings(showsSettings, store, ::toggleSettings, Modifier.align(Alignment.CenterEnd))
                 }
-                (state as? SessionState.Closed)?.cause?.let { cause ->
-                    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.errorContainer) {
-                        Text("The terminal has stopped: ${cause.message ?: cause}", Modifier.padding(12.dp))
-                    }
-                }
+                store.problem?.let { Problem(it) }
+                (state as? SessionState.Closed)?.cause?.let { Problem("The terminal has stopped: ${it.message ?: it}") }
             }
         }
+    }
+}
+
+@Composable
+private fun Problem(text: String) {
+    Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.errorContainer) {
+        Text(text, Modifier.padding(12.dp))
     }
 }
 

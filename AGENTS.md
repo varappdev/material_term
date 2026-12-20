@@ -70,7 +70,7 @@ env -u DISPLAY -u WAYLAND_DISPLAY XDG_CONFIG_HOME=$D/config \
   timeout 60 cage -- ./gradlew -q :desktop-app:run --args="bash $D/shot.sh $D/shot.png"
 ```
 
-- Settings for the run go in `$D/config/material-term/settings.properties`; `Settings.kt` has the keys.
+- Settings for the run go in `$D/config/material-term/settings.toml`; `Settings.kt` has the keys.
 - `cage` shows our title bar; `MATERIAL_TERM_TITLE_BAR=0` hides it.
 - Keys and clicks need a client of the Wayland virtual keyboard and pointer protocols (`xdotool` is for X11). The first
   key of a new virtual keyboard gets lost, so send a harmless one first.

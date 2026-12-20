@@ -37,6 +37,7 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.material.colors)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.jtoml)
     for (library in listOf(libs.lwjgl.core, libs.lwjgl.sdl)) {
         implementation(library)
         runtimeOnly(variantOf(library) { classifier(lwjglNatives) })

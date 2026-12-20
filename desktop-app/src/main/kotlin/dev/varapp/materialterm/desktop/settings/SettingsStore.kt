@@ -3,45 +3,120 @@ package dev.varapp.materialterm.desktop.settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.github.wasabithumb.jtoml.JToml
+import io.github.wasabithumb.jtoml.except.TomlException
+import io.github.wasabithumb.jtoml.except.parse.TomlLocalParseException
+import io.github.wasabithumb.jtoml.value.table.TomlTable
 import java.io.IOException
+import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardWatchEventKinds.ENTRY_CREATE
+import java.nio.file.StandardWatchEventKinds.ENTRY_DELETE
+import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
 import java.util.Properties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runInterruptible
 
-/** The [settings], and the [file] that they outlive the program in. */
+/** The [settings], and the [file] that they outlive the program in. People may edit it at the same time. */
 internal class SettingsStore(private val file: Path = defaultFile()) {
-    var settings by mutableStateOf(load())
+    var settings by mutableStateOf(Settings())
+
+    /** Why the file can't be read, for the user. */
+    var problem by mutableStateOf<String?>(null)
+        private set
+
+    /** What the file says, as far as we know. */
     private var saved = settings
 
-    private fun load(): Settings {
-        val properties = Properties()
-        try {
-            Files.newBufferedReader(file).use(properties::load)
-        } catch (_: NoSuchFileException) {
-            // Nobody has changed anything yet.
-        } catch (e: IOException) {
-            System.err.println("Can't read the settings: $e")
-        } catch (e: IllegalArgumentException) {
-            System.err.println("Can't read the settings in $file: $e")
-        }
-        return Settings.from(properties)
+    init {
+        if (Files.notExists(file)) loadProperties()
+        reload()
     }
 
-    /** Writes the settings if they have changed. */
+    /** Takes over the file of earlier versions. The settings count as changed, so they get saved in the new one. */
+    private fun loadProperties() {
+        val properties = Properties()
+        try {
+            Files.newBufferedReader(file.resolveSibling("settings.properties")).use(properties::load)
+        } catch (_: IOException) {
+            return
+        } catch (_: IllegalArgumentException) {
+            return
+        }
+        settings = Settings.from(properties::getProperty)
+    }
+
+    /** Reads the file again, but keeps what has changed here since. */
+    @Synchronized
+    fun reload() {
+        val table = try {
+            read()
+        } catch (e: IOException) {
+            problem = "Can't read the settings: $e"
+            return
+        } catch (e: TomlException) {
+            problem = "Can't read the settings in $file: ${e.describe()}"
+            return
+        }
+        problem = null
+        val changes = changes(settings)
+        saved = Settings.from(table::text)
+        settings = Settings.from { changes[it]?.toString() ?: table.text(it) }
+    }
+
+    /** Calls [reload] on the caller's thread whenever somebody changes the file. */
+    suspend fun watch() {
+        try {
+            FileSystems.getDefault().newWatchService().use { service ->
+                while (true) {
+                    for (directory in directories()) {
+                        directory.register(service, ENTRY_CREATE, ENTRY_MODIFY, ENTRY_DELETE)
+                    }
+                    // After that, to miss nothing in between.
+                    reload()
+                    val first = runInterruptible(Dispatchers.IO) { service.take() }
+                    // Some editors empty the file before they write it.
+                    delay(50)
+                    for (key in generateSequence(first) { service.poll() }) {
+                        key.pollEvents()
+                        key.reset()
+                    }
+                }
+            }
+        } catch (e: IOException) {
+            System.err.println("Can't watch the settings: $e")
+        }
+    }
+
+    /** Where the file is, and where it really is if it is a link. */
+    private fun directories(): Set<Path> {
+        val parent = file.toAbsolutePath().parent
+        Files.createDirectories(parent)
+        return setOfNotNull(parent, if (Files.exists(file)) file.toRealPath().parent else null)
+    }
+
+    /** Writes the settings if they have changed, and leaves everything else in the file as it is. */
     @Synchronized
     fun save() {
         val settings = settings
-        if (settings == saved) return
+        val changes = changes(settings)
+        if (changes.isEmpty()) return
         try {
+            val exists = Files.exists(file)
+            val table = read()
+            // A new file shows all there is to set.
+            for ((key, value) in if (exists) changes else settings.toMap()) table.replace(key, value)
             // It may be a link to where somebody keeps all of their settings.
-            val target = if (Files.exists(file)) file.toRealPath() else file.toAbsolutePath()
+            val target = if (exists) file.toRealPath() else file.toAbsolutePath()
             Files.createDirectories(target.parent)
             // Never leaves half a file behind.
             val temporary = Files.createTempFile(target.parent, "settings", ".tmp")
             try {
-                Files.newBufferedWriter(temporary).use { settings.toProperties().store(it, "Material Term") }
+                Files.writeString(temporary, toml.writeToString(table))
                 Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)
             } finally {
                 Files.deleteIfExists(temporary)
@@ -49,10 +124,27 @@ internal class SettingsStore(private val file: Path = defaultFile()) {
             saved = settings
         } catch (e: IOException) {
             System.err.println("Can't save the settings: $e")
+        } catch (e: TomlException) {
+            // Somebody is still editing it, and wouldn't want to lose that.
+            System.err.println("Can't save the settings, because those in $file have a mistake: ${e.describe()}")
         }
     }
 
+    private fun changes(settings: Settings): Map<String, Any> {
+        val before = saved.toMap()
+        return settings.toMap().filter { (key, value) -> value != before[key] }
+    }
+
+    private fun read(): TomlTable = try {
+        toml.readFromString(Files.readString(file))
+    } catch (_: NoSuchFileException) {
+        // Nobody has changed anything yet.
+        TomlTable.create()
+    }
+
     private companion object {
+        val toml: JToml = JToml.jToml()
+
         fun defaultFile(): Path {
             val system = System.getProperty("os.name")
             val home = Path.of(System.getProperty("user.home"))
@@ -62,7 +154,27 @@ internal class SettingsStore(private val file: Path = defaultFile()) {
                 // Relative ones don't count, says the specification.
                 else -> System.getenv("XDG_CONFIG_HOME")?.let(Path::of)?.takeIf { it.isAbsolute } ?: home.resolve(".config")
             }
-            return directory.resolve("material-term").resolve("settings.properties")
+            return directory.resolve("material-term").resolve("settings.toml")
         }
     }
+}
+
+private fun TomlException.describe(): String? = when {
+    this !is TomlLocalParseException -> message
+    // It counts from 0, and is already past the line if that ended too early.
+    columnNumber == 0 -> rawMessage
+    else -> "$rawMessage in line ${lineNumber + 1}"
+}
+
+private fun TomlTable.text(key: String): String? = get(key)?.takeIf { it.isPrimitive }?.asPrimitive()?.asString()
+
+/** Like `put`, but keeps the comments. */
+private fun TomlTable.replace(key: String, value: Any) {
+    val comments = get(key)?.comments()?.all().orEmpty()
+    when (value) {
+        is Boolean -> put(key, value)
+        is Int -> put(key, value)
+        else -> put(key, value.toString())
+    }
+    get(key)?.comments()?.let { comments.forEach(it::add) }
 }

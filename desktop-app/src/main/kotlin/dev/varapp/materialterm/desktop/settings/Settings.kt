@@ -2,7 +2,6 @@ package dev.varapp.materialterm.desktop.settings
 
 import dev.varapp.materialterm.core.CursorShape
 import dev.varapp.materialterm.core.CursorStyle
-import java.util.Properties
 
 internal enum class Theme { System, Light, Dark }
 
@@ -22,32 +21,36 @@ internal data class Settings(
     val maxHistory: Int = 10_000,
     val bell: Boolean = true,
 ) {
-    fun toProperties() = Properties().also {
-        it["theme"] = theme.name
-        it["colors.custom"] = hasCustomColors.toString()
-        it["colors.seed"] = colors.seed.toHexColor()
-        it["colors.seed2"] = colors.secondSeed.toHexColor()
-        it["colors.style"] = colors.style.name
-        it["colors.contrast"] = colors.contrast.toString()
-        it["colors.spec"] = colors.spec.name
-        it["font.family"] = fontFamily.orEmpty()
-        it["font.size"] = fontSize.toString()
-        it["background.opacity"] = opacity.toString()
-        it["cursor.shape"] = cursor.shape.name
-        it["cursor.blinking"] = cursor.blinking.toString()
-        it["history.rows"] = maxHistory.toString()
-        it["bell"] = bell.toString()
-    }
+    /** What the file says, with a dot between the name of a table and that of a value in it. */
+    fun toMap(): Map<String, Any> = mapOf(
+        "theme" to theme.name.lowercase(),
+        "bell" to bell,
+        "colors.custom" to hasCustomColors,
+        "colors.seed" to colors.seed.toHexColor(),
+        "colors.seed2" to colors.secondSeed.toHexColor(),
+        "colors.style" to colors.style.name.lowercase(),
+        "colors.contrast" to colors.contrast,
+        "colors.spec" to colors.spec.name.lowercase(),
+        "font.family" to fontFamily.orEmpty(),
+        "font.size" to fontSize,
+        "background.opacity" to opacity,
+        "cursor.shape" to cursor.shape.name.lowercase(),
+        "cursor.blinking" to cursor.blinking,
+        "history.rows" to maxHistory,
+    )
 
     companion object {
         val FONT_SIZES = 8..32
         val OPACITIES = 0..100
         val HISTORY_SIZES = listOf(1_000, 10_000, 100_000)
 
-        /** Takes the default for everything that is missing or makes no sense, because people edit the file. */
-        fun from(properties: Properties): Settings {
+        /**
+         * Reads the keys of [toMap] with [value]. Takes the default for everything that is missing or makes no sense,
+         * because people edit the file.
+         */
+        fun from(value: (String) -> String?): Settings {
             val default = Settings()
-            fun text(key: String) = properties.getProperty(key)?.trim()?.ifEmpty { null }
+            fun text(key: String) = value(key)?.trim()?.ifEmpty { null }
             return Settings(
                 theme = text("theme").toEnum(default.theme),
                 hasCustomColors = text("colors.custom")?.toBooleanStrictOrNull() ?: default.hasCustomColors,
