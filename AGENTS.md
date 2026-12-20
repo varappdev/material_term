@@ -38,6 +38,10 @@ Bytes from a `TerminalConnection` → `VtParser` → `Emulator` → `Screen` →
 - **Cursor**: ncurses sends `CSI ? 12 l` whenever it shows the cursor, so that returns to the user's blinking setting
   instead of turning it off.
 
+All text for the user is in `desktop-app/src/main/composeResources`, in every language. `values` is American and
+complete. Those with a region, such as `values-en-rGB`, only have what differs from their language, and don't fall
+back on each other. `values-zh-rTW` is complete, because the characters are others.
+
 `desktop-app/.../window` is our own SDL3 window, because Compose's only knows X11. It uses Compose internals and
 Skiko's GPU API, which makes it the first place to look after a Compose update. It must work on native Wayland, and
 stay free of GTK.

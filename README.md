@@ -69,8 +69,8 @@ cursor after such a character.
 
 ## Settings
 
-Theme, colours, font and its size, opacity of the background, cursor, length of the history, and the bell. Ctrl+, opens
-them, and so does the gear in the title bar where there is one. They are kept in
+Language, theme, colours, font and its size, opacity of the background, cursor, length of the history, and the bell.
+Ctrl+, opens them, and so does the gear in the title bar where there is one. They are kept in
 `~/.config/material-term/settings.toml` on Linux, in `~/Library/Application Support/material-term` on macOS
 and in `%APPDATA%\material-term` on Windows. Changes to the file show as soon as
 it is saved, and a mistake in it shows at the bottom of the window. The settings pane only writes what you change there,
@@ -130,6 +130,16 @@ ansi = [                    # black, red, green, yellow, blue, magenta, cyan, wh
     "#585B70", "#F37799", "#89D88B", "#EBD391", "#74A8FC", "#F2AEDE", "#6BD7CA", "#BAC2DE",
 ]
 ```
+
+### Languages
+
+English (US, UK, Australia and Canada), Spanish, French, German (Germany and Switzerland), Portuguese (Portugal and
+Brazil), Chinese (simplified and traditional) and Japanese. The app follows the system, and is in American English if it
+doesn't speak that language. `language = "ja"` at the top of the settings chooses another: `en-US`, `en-GB`, `en-AU`,
+`en-CA`, `es`, `fr`, `de`, `de-CH`, `pt-PT`, `pt-BR`, `zh-CN`, `zh-TW`, `ja` or `system`.
+
+The texts are in `desktop-app/src/main/composeResources`. A new language needs a `strings.xml` there and an entry in
+`Language.kt`. Details of mistakes in TOML, and what programs print, stay as they are.
 
 ### Other settings
 

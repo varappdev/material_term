@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings">Configurações</string>
+    <string name="close_settings">Fechar as configurações</string>
+    <string name="reset_settings">Restaurar padrões</string>
+    <string name="appearance">Aparência</string>
+    <string name="font">Fonte</string>
+    <string name="automatic_font">Automática</string>
+    <string name="font_size">Tamanho da fonte</string>
+    <string name="android_instructions">Execute este comando, copie o JSON exibido e cole-o aqui.</string>
+    <string name="blinking">Piscante</string>
+    <string name="blinking_description">Alguns programas, como editores, podem escolher seu próprio cursor</string>
+    <string name="unreadable_settings">Não é possível ler as configurações em %1$s: %2$s</string>
+    <string name="not_a_table">"%1$s" precisa ser uma tabela</string>
+    <string name="not_sixteen_colors">"ansi" em [%1$s] precisa ser uma lista de 16 cores</string>
+</resources>

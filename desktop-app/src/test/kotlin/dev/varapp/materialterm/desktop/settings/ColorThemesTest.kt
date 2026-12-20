@@ -1,5 +1,12 @@
 package dev.varapp.materialterm.desktop.settings
 
+import dev.varapp.materialterm.desktop.language.Message
+import dev.varapp.materialterm.desktop.resources.Res
+import dev.varapp.materialterm.desktop.resources.missing_key
+import dev.varapp.materialterm.desktop.resources.not_a_color
+import dev.varapp.materialterm.desktop.resources.not_a_table
+import dev.varapp.materialterm.desktop.resources.not_sixteen_colors
+import dev.varapp.materialterm.desktop.resources.theme_without_colors
 import androidx.compose.ui.graphics.Color
 import dev.varapp.materialterm.desktop.contrast
 import dev.varapp.materialterm.desktop.toColorScheme
@@ -78,11 +85,11 @@ class ColorThemesTest {
 
     @Test
     fun explainsMistakes() {
-        fun mistake(text: String) = assertFailsWith<IllegalArgumentException> { ColorTheme.parse("mine", text) }.message
-        assertEquals("It needs a table [dark] or [light]", mistake("name = \"Mine\""))
-        assertEquals("\"dark\" has to be a table", mistake("dark = true"))
-        assertEquals("\"foreground\" is missing in [light]", mistake("[light]\n$ansi"))
-        assertEquals("\"ansi\" in [dark] has to be a list of 16 colours", mistake("[dark]\nansi = [\"#000000\"]"))
-        assertEquals("\"cursor\" in [dark] isn't a colour like \"#12AB9F\"", mistake("[dark]\n$minimal\ncursor = \"red\""))
+        fun mistake(text: String) = assertFailsWith<ThemeException> { ColorTheme.parse("mine", text) }.reason
+        assertEquals(Message(Res.string.theme_without_colors), mistake("name = \"Mine\""))
+        assertEquals(Message(Res.string.not_a_table, "dark"), mistake("dark = true"))
+        assertEquals(Message(Res.string.missing_key, "foreground", "light"), mistake("[light]\n$ansi"))
+        assertEquals(Message(Res.string.not_sixteen_colors, "dark"), mistake("[dark]\nansi = [\"#000000\"]"))
+        assertEquals(Message(Res.string.not_a_color, "cursor", "dark"), mistake("[dark]\n$minimal\ncursor = \"red\""))
     }
 }

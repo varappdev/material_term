@@ -1,6 +1,13 @@
 package dev.varapp.materialterm.desktop.settings
 
 import dev.varapp.materialterm.core.TerminalPalette
+import dev.varapp.materialterm.desktop.language.Message
+import dev.varapp.materialterm.desktop.resources.Res
+import dev.varapp.materialterm.desktop.resources.missing_key
+import dev.varapp.materialterm.desktop.resources.not_a_color
+import dev.varapp.materialterm.desktop.resources.not_a_table
+import dev.varapp.materialterm.desktop.resources.not_sixteen_colors
+import dev.varapp.materialterm.desktop.resources.theme_without_colors
 import io.github.wasabithumb.jtoml.JToml
 import io.github.wasabithumb.jtoml.value.table.TomlTable
 
@@ -20,23 +27,26 @@ internal data class ColorTheme(
     fun colors(isDark: Boolean): ThemeColors = checkNotNull(if (isDark) dark ?: light else light ?: dark)
 
     companion object {
-        /** Throws an [IllegalArgumentException] if something is missing, or a `TomlException` if it isn't TOML. */
+        /** Throws a [ThemeException] if something is missing, or a `TomlException` if it isn't TOML. */
         fun parse(id: String, text: String): ColorTheme {
             val table = toml.readFromString(text)
             fun colors(key: String): ThemeColors? {
                 val value = table.get(key) ?: return null
-                require(value.isTable) { "\"$key\" has to be a table" }
+                if (!value.isTable) throw ThemeException(Message(Res.string.not_a_table, key))
                 return value.asTable().toThemeColors(key)
             }
             val name = table.text("name")?.ifBlank { null } ?: id
             val theme = ColorTheme(id, name, colors("dark"), colors("light"), table.text("fallback"))
-            require(theme.dark != null || theme.light != null) { "It needs a table [dark] or [light]" }
+            if (theme.dark == null && theme.light == null) throw ThemeException(Message(Res.string.theme_without_colors))
             return theme
         }
 
         private val toml: JToml = JToml.jToml()
     }
 }
+
+/** Says what is wrong with the file of a theme. */
+internal class ThemeException(val reason: Message) : Exception()
 
 /**
  * The theme called [id], or what stands in for it if that has no colours for [isDark]: its fallback, or else the one
@@ -82,13 +92,13 @@ internal data class ThemeColors(val palette: TerminalPalette, val accent: Int) {
 private fun TomlTable.toThemeColors(name: String): ThemeColors {
     fun color(key: String): Int? {
         if (get(key) == null) return null
-        return requireNotNull(text(key)?.parseHexColor()) { "\"$key\" in [$name] isn't a colour like \"#12AB9F\"" }
+        return text(key)?.parseHexColor() ?: throw ThemeException(Message(Res.string.not_a_color, key, name))
     }
-    fun required(key: String) = requireNotNull(color(key)) { "\"$key\" is missing in [$name]" }
+    fun required(key: String) = color(key) ?: throw ThemeException(Message(Res.string.missing_key, key, name))
 
     val ansi = get("ansi")?.takeIf { it.isArray }?.asArray().orEmpty()
         .mapNotNull { value -> value.takeIf { it.isPrimitive }?.asPrimitive()?.asString()?.parseHexColor() }
-    require(ansi.size == 16) { "\"ansi\" in [$name] has to be a list of 16 colours" }
+    if (ansi.size != 16) throw ThemeException(Message(Res.string.not_sixteen_colors, name))
     val foreground = required("foreground")
     val background = required("background")
     val palette = TerminalPalette.fromAnsi(

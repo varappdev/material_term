@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="percent">%1$s\u00A0%</string>
+
+    <string name="cut">Cortar</string>
+    <string name="copy">Copiar</string>
+    <string name="paste">Pegar</string>
+    <string name="select_all">Seleccionar todo</string>
+
+    <string name="minimise">Minimizar</string>
+    <string name="maximise">Maximizar</string>
+    <string name="restore">Restaurar</string>
+    <string name="close">Cerrar</string>
+
+    <string name="settings">Ajustes</string>
+    <string name="close_settings">Cerrar los ajustes</string>
+    <string name="reset_settings">Restablecer ajustes</string>
+    <string name="system">Sistema</string>
+
+    <string name="appearance">Apariencia</string>
+    <string name="language">Idioma</string>
+    <string name="theme">Tema</string>
+    <string name="light">Claro</string>
+    <string name="dark">Oscuro</string>
+    <string name="font">Fuente</string>
+    <string name="automatic_font">Automática</string>
+    <string name="font_size">Tamaño de la fuente</string>
+    <string name="background_opacity">Opacidad del fondo</string>
+
+    <string name="colors">Colores</string>
+    <string name="color_source">Origen</string>
+    <string name="from_material">Material</string>
+    <string name="from_theme">Tema</string>
+    <string name="from_own">Propios</string>
+    <string name="color_theme">Tema de colores</string>
+    <string name="missing_theme">%1$s (no encontrado)</string>
+    <string name="color">Color</string>
+    <string name="second_color">Segundo color</string>
+    <string name="contrast">Contraste</string>
+    <string name="material_version">Versión de Material</string>
+    <string name="material_3">Material 3</string>
+    <string name="material_3_expressive">Expressive</string>
+
+    <string name="style">Estilo</string>
+    <string name="monochrome">Monocromo</string>
+    <string name="neutral">Neutro</string>
+    <string name="tonal_spot">Toque tonal</string>
+    <string name="vibrant">Vibrante</string>
+    <string name="expressive">Expresivo</string>
+    <string name="rainbow">Arcoíris</string>
+    <string name="fruit_salad">Macedonia</string>
+    <string name="content">Contenido</string>
+    <string name="fidelity">Fidelidad</string>
+    <string name="two_colors">Dos colores (CMF)</string>
+
+    <string name="android_theme">Desde un dispositivo Android</string>
+    <string name="android_instructions">Ejecuta este comando, copia el JSON que muestra y pégalo aquí.</string>
+    <string name="paste_json">Pegar JSON</string>
+    <string name="copy_command">Copiar comando</string>
+    <string name="no_android_theme">El portapapeles no contiene ningún tema de Android.</string>
+
+    <string name="cursor">Cursor</string>
+    <string name="cursor_shape">Forma</string>
+    <string name="block">Bloque</string>
+    <string name="underline">Subrayado</string>
+    <string name="bar">Barra</string>
+    <string name="blinking">Parpadeo</string>
+    <string name="blinking_description">Algunos programas, como los editores, pueden elegir su propio cursor</string>
+
+    <string name="terminal">Terminal</string>
+    <string name="history_rows">Líneas del historial</string>
+    <string name="bell">Campana</string>
+    <string name="bell_description">Reproducir un sonido cuando un programa pida atención</string>
+
+    <string name="terminal_stopped">El terminal se ha detenido: %1$s</string>
+    <string name="unreadable_settings">No se pueden leer los ajustes de %1$s: %2$s</string>
+    <string name="unreadable_theme">No se puede leer el tema de %1$s: %2$s</string>
+    <string name="in_line">%1$s (línea %2$s)</string>
+    <string name="theme_without_colors">Necesita una tabla [dark] o [light]</string>
+    <string name="not_a_table">"%1$s" tiene que ser una tabla</string>
+    <string name="not_a_color">"%1$s" en [%2$s] no es un color como "#12AB9F"</string>
+    <string name="missing_key">Falta "%1$s" en [%2$s]</string>
+    <string name="not_sixteen_colors">"ansi" en [%1$s] tiene que ser una lista de 16 colores</string>
+</resources>

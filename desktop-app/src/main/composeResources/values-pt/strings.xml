@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="percent">%1$s%</string>
+
+    <string name="cut">Cortar</string>
+    <string name="copy">Copiar</string>
+    <string name="paste">Colar</string>
+    <string name="select_all">Selecionar tudo</string>
+
+    <string name="minimise">Minimizar</string>
+    <string name="maximise">Maximizar</string>
+    <string name="restore">Restaurar</string>
+    <string name="close">Fechar</string>
+
+    <string name="settings">Definições</string>
+    <string name="close_settings">Fechar as definições</string>
+    <string name="reset_settings">Repor predefinições</string>
+    <string name="system">Sistema</string>
+
+    <string name="appearance">Aspeto</string>
+    <string name="language">Idioma</string>
+    <string name="theme">Tema</string>
+    <string name="light">Claro</string>
+    <string name="dark">Escuro</string>
+    <string name="font">Tipo de letra</string>
+    <string name="automatic_font">Automático</string>
+    <string name="font_size">Tamanho do tipo de letra</string>
+    <string name="background_opacity">Opacidade do fundo</string>
+
+    <string name="colors">Cores</string>
+    <string name="color_source">Origem</string>
+    <string name="from_material">Material</string>
+    <string name="from_theme">Tema</string>
+    <string name="from_own">Próprias</string>
+    <string name="color_theme">Tema de cores</string>
+    <string name="missing_theme">%1$s (não encontrado)</string>
+    <string name="color">Cor</string>
+    <string name="second_color">Segunda cor</string>
+    <string name="contrast">Contraste</string>
+    <string name="material_version">Versão do Material</string>
+    <string name="material_3">Material 3</string>
+    <string name="material_3_expressive">Expressive</string>
+
+    <string name="style">Estilo</string>
+    <string name="monochrome">Monocromático</string>
+    <string name="neutral">Neutro</string>
+    <string name="tonal_spot">Toque tonal</string>
+    <string name="vibrant">Vibrante</string>
+    <string name="expressive">Expressivo</string>
+    <string name="rainbow">Arco-íris</string>
+    <string name="fruit_salad">Salada de frutas</string>
+    <string name="content">Conteúdo</string>
+    <string name="fidelity">Fidelidade</string>
+    <string name="two_colors">Duas cores (CMF)</string>
+
+    <string name="android_theme">De um dispositivo Android</string>
+    <string name="android_instructions">Execute este comando, copie o JSON que ele mostra e cole-o aqui.</string>
+    <string name="paste_json">Colar JSON</string>
+    <string name="copy_command">Copiar comando</string>
+    <string name="no_android_theme">A área de transferência não tem nenhum tema do Android.</string>
+
+    <string name="cursor">Cursor</string>
+    <string name="cursor_shape">Forma</string>
+    <string name="block">Bloco</string>
+    <string name="underline">Sublinhado</string>
+    <string name="bar">Barra</string>
+    <string name="blinking">Intermitente</string>
+    <string name="blinking_description">Alguns programas, como os editores, podem escolher o seu próprio cursor</string>
+
+    <string name="terminal">Terminal</string>
+    <string name="history_rows">Linhas do histórico</string>
+    <string name="bell">Campainha</string>
+    <string name="bell_description">Reproduzir um som quando um programa pedir atenção</string>
+
+    <string name="terminal_stopped">O terminal parou: %1$s</string>
+    <string name="unreadable_settings">Não é possível ler as definições em %1$s: %2$s</string>
+    <string name="unreadable_theme">Não é possível ler o tema em %1$s: %2$s</string>
+    <string name="in_line">%1$s (linha %2$s)</string>
+    <string name="theme_without_colors">É necessária uma tabela [dark] ou [light]</string>
+    <string name="not_a_table">"%1$s" tem de ser uma tabela</string>
+    <string name="not_a_color">"%1$s" em [%2$s] não é uma cor como "#12AB9F"</string>
+    <string name="missing_key">Falta "%1$s" em [%2$s]</string>
+    <string name="not_sixteen_colors">"ansi" em [%1$s] tem de ser uma lista de 16 cores</string>
+</resources>

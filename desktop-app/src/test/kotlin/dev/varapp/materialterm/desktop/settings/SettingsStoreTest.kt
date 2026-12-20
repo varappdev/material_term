@@ -4,6 +4,10 @@ import com.materialkolor.dynamiccolor.ColorSpec.SpecVersion
 import com.materialkolor.dynamiccolor.Variant
 import dev.varapp.materialterm.core.CursorShape
 import dev.varapp.materialterm.core.CursorStyle
+import dev.varapp.materialterm.desktop.language.Language
+import dev.varapp.materialterm.desktop.language.Message
+import dev.varapp.materialterm.desktop.resources.Res
+import dev.varapp.materialterm.desktop.resources.in_line
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
@@ -42,6 +46,7 @@ class SettingsStoreTest {
         CursorStyle(CursorShape.Bar, blinking = true),
         1_000,
         bell = false,
+        language = Language.TraditionalChinese,
     )
 
     @AfterTest
@@ -118,7 +123,9 @@ class SettingsStoreTest {
         val store = SettingsStore(file)
         file.writeText("# Mine\ntheme = light")
         store.reload()
-        assertTrue(store.problem.orEmpty().endsWith("in line 2"), store.problem)
+        val reason = store.problem?.arguments?.last() as Message
+        assertEquals(Res.string.in_line, reason.resource)
+        assertEquals(2, reason.arguments.last())
         assertEquals(Theme.Dark, store.settings.theme)
         store.settings = store.settings.copy(fontSize = 10)
         store.save()
@@ -171,7 +178,7 @@ class SettingsStoreTest {
         // Keeps what it had while somebody is editing it.
         themes.resolve("mine.toml").writeText("name = \"Broken\"")
         store.reload()
-        assertTrue("mine.toml" in store.problem.orEmpty(), store.problem)
+        assertEquals(themes.resolve("mine.toml"), store.problem?.arguments?.first())
         assertEquals("Mine", store.themes.find { it.id == "mine" }?.name)
 
         themes.resolve("mine.toml").deleteExisting()

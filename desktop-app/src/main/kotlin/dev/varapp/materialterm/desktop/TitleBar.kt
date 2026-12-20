@@ -25,7 +25,14 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.varapp.materialterm.desktop.resources.Res
+import dev.varapp.materialterm.desktop.resources.close
+import dev.varapp.materialterm.desktop.resources.maximise
+import dev.varapp.materialterm.desktop.resources.minimise
+import dev.varapp.materialterm.desktop.resources.restore
+import dev.varapp.materialterm.desktop.resources.settings
 import dev.varapp.materialterm.desktop.window.WindowScope
+import org.jetbrains.compose.resources.stringResource
 
 /** For desktops that leave the title bar to the windows. */
 @Composable
@@ -41,14 +48,14 @@ internal fun WindowScope.TitleBar(onOpenSettings: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxHeight().movesWindow().padding(horizontal = 16.dp), Alignment.CenterStart) {
                 Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            TitleBarButton("Settings", Icons.Settings, onOpenSettings)
-            TitleBarButton("Minimise", Icons.Minimise, ::minimise)
+            TitleBarButton(stringResource(Res.string.settings), Icons.Settings, onOpenSettings)
+            TitleBarButton(stringResource(Res.string.minimise), Icons.Minimise, ::minimise)
             if (isMaximised) {
-                TitleBarButton("Restore", Icons.Restore, ::toggleMaximised)
+                TitleBarButton(stringResource(Res.string.restore), Icons.Restore, ::toggleMaximised)
             } else {
-                TitleBarButton("Maximise", Icons.Maximise, ::toggleMaximised)
+                TitleBarButton(stringResource(Res.string.maximise), Icons.Maximise, ::toggleMaximised)
             }
-            TitleBarButton("Close", Icons.CloseInCircle, ::close)
+            TitleBarButton(stringResource(Res.string.close), Icons.CloseInCircle, ::close)
             Box(Modifier.size(6.dp))
         }
     }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="percent">%1$s%</string>
+    <string name="close">Schliessen</string>
+    <string name="close_settings">Einstellungen schliessen</string>
+    <string name="font_size">Schriftgrösse</string>
+</resources>

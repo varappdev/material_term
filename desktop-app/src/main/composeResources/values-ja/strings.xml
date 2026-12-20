@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="percent">%1$s%</string>
+
+    <string name="cut">切り取り</string>
+    <string name="copy">コピー</string>
+    <string name="paste">貼り付け</string>
+    <string name="select_all">すべて選択</string>
+
+    <string name="minimise">最小化</string>
+    <string name="maximise">最大化</string>
+    <string name="restore">元に戻す</string>
+    <string name="close">閉じる</string>
+
+    <string name="settings">設定</string>
+    <string name="close_settings">設定を閉じる</string>
+    <string name="reset_settings">デフォルトに戻す</string>
+    <string name="system">システム</string>
+
+    <string name="appearance">外観</string>
+    <string name="language">言語</string>
+    <string name="theme">テーマ</string>
+    <string name="light">ライト</string>
+    <string name="dark">ダーク</string>
+    <string name="font">フォント</string>
+    <string name="automatic_font">自動</string>
+    <string name="font_size">フォントサイズ</string>
+    <string name="background_opacity">背景の不透明度</string>
+
+    <string name="colors">色</string>
+    <string name="color_source">色の選び方</string>
+    <string name="from_material">Material</string>
+    <string name="from_theme">配色テーマ</string>
+    <string name="from_own">カスタム</string>
+    <string name="color_theme">配色テーマ</string>
+    <string name="missing_theme">%1$s（見つかりません）</string>
+    <string name="color">色</string>
+    <string name="second_color">2 番目の色</string>
+    <string name="contrast">コントラスト</string>
+    <string name="material_version">Material のバージョン</string>
+    <string name="material_3">Material 3</string>
+    <string name="material_3_expressive">Expressive</string>
+
+    <string name="style">スタイル</string>
+    <string name="monochrome">モノクロ</string>
+    <string name="neutral">ニュートラル</string>
+    <string name="tonal_spot">トーナルスポット</string>
+    <string name="vibrant">ビビッド</string>
+    <string name="expressive">エクスプレッシブ</string>
+    <string name="rainbow">レインボー</string>
+    <string name="fruit_salad">フルーツサラダ</string>
+    <string name="content">コンテンツ</string>
+    <string name="fidelity">忠実</string>
+    <string name="two_colors">2 色 (CMF)</string>
+
+    <string name="android_theme">Android デバイスから取り込む</string>
+    <string name="android_instructions">このコマンドを実行し、表示された JSON をコピーして、ここに貼り付けてください。</string>
+    <string name="paste_json">JSON を貼り付け</string>
+    <string name="copy_command">コマンドをコピー</string>
+    <string name="no_android_theme">クリップボードに Android のテーマがありません。</string>
+
+    <string name="cursor">カーソル</string>
+    <string name="cursor_shape">形</string>
+    <string name="block">ブロック</string>
+    <string name="underline">下線</string>
+    <string name="bar">縦線</string>
+    <string name="blinking">点滅</string>
+    <string name="blinking_description">エディターなどのプログラムは独自のカーソルを使うことがあります</string>
+
+    <string name="terminal">ターミナル</string>
+    <string name="history_rows">履歴の行数</string>
+    <string name="bell">ベル</string>
+    <string name="bell_description">プログラムが注意を求めたときに音を鳴らします</string>
+
+    <string name="terminal_stopped">ターミナルが停止しました: %1$s</string>
+    <string name="unreadable_settings">%1$s の設定を読み込めません: %2$s</string>
+    <string name="unreadable_theme">%1$s のテーマを読み込めません: %2$s</string>
+    <string name="in_line">%1$s（%2$s 行目）</string>
+    <string name="theme_without_colors">[dark] または [light] のテーブルが必要です</string>
+    <string name="not_a_table">"%1$s" はテーブルでなければなりません</string>
+    <string name="not_a_color">[%2$s] の "%1$s" は "#12AB9F" のような色ではありません</string>
+    <string name="missing_key">[%2$s] に "%1$s" がありません</string>
+    <string name="not_sixteen_colors">[%1$s] の "ansi" は 16 色のリストでなければなりません</string>
+</resources>

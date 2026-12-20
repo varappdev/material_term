@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="minimise">Minimise</string>
+    <string name="maximise">Maximise</string>
+    <string name="colors">Colours</string>
+    <string name="color_theme">Colour theme</string>
+    <string name="color">Colour</string>
+    <string name="second_color">Second colour</string>
+    <string name="two_colors">Two colours (CMF)</string>
+    <string name="not_a_color">"%1$s" in [%2$s] isn't a colour like "#12AB9F"</string>
+    <string name="not_sixteen_colors">"ansi" in [%1$s] has to be a list of 16 colours</string>
+</resources>

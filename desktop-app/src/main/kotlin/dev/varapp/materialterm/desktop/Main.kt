@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -44,6 +45,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalLocalization
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,6 +62,9 @@ import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorSpace
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.ImageInfo
+import dev.varapp.materialterm.desktop.language.LocalLanguage
+import dev.varapp.materialterm.desktop.language.localization
+import dev.varapp.materialterm.desktop.language.useLanguage
 import dev.varapp.materialterm.desktop.settings.ColorSource
 import dev.varapp.materialterm.desktop.settings.SettingsPane
 import dev.varapp.materialterm.desktop.settings.SettingsStore
@@ -74,6 +79,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import dev.varapp.materialterm.desktop.resources.Res
+import dev.varapp.materialterm.desktop.resources.terminal_stopped
+import org.jetbrains.compose.resources.stringResource
 
 /** Runs the command given as arguments, or the user's shell. */
 fun main(args: Array<String>) {
@@ -100,6 +108,7 @@ private fun WindowScope.App(command: List<String>) {
     val settings = store.settings
     SaveChanges(store)
     LaunchedEffect(store) { store.watch() }
+    remember(settings.language) { useLanguage(settings.language) }
     val session = remember {
         val start = integrateShell(command.ifEmpty { PtyConnector.defaultShell() }, System.getenv(), settings.cursor.blinking)
         TerminalSession(scope, PtyConnector(start.command, environment = start.environment), inflate = ::jvmInflate)
@@ -138,44 +147,48 @@ private fun WindowScope.App(command: List<String>) {
 
     val shownColors = fadingColorScheme(colors)
     MaterialExpressiveTheme(shownColors.value) {
-        // Stands out from the windows behind it, where nothing else draws its edges.
-        val border = if (needsTitleBar && !isMaximised) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
-        val shortcuts = Modifier.onPreviewKeyEvent { event ->
-            val isShortcut = event.key == Key.Comma && (event.isCtrlPressed || event.isMetaPressed)
-            if (isShortcut && event.type == KeyEventType.KeyDown) toggleSettings()
-            isShortcut
-        }
-        val opacity = settings.opacity / 100f
-        val background = MaterialTheme.colorScheme.surface.copy(alpha = opacity)
-        // Transparent, because two translucent backgrounds on top of each other would be less so.
-        Surface(
-            Modifier.fillMaxSize().then(shortcuts),
-            color = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = border,
-        ) {
-            Column(Modifier.padding(if (border != null) border.width else 0.dp)) {
-                if (needsTitleBar) TitleBar(::toggleSettings)
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    Terminal(
-                        session,
-                        Modifier.fillMaxSize().margin(8.dp, background),
-                        fontFamily = font,
-                        fontSize = settings.fontSize.sp,
-                        backgroundOpacity = opacity,
-                        // Programs can choose another one, which doesn't fade.
-                        backgroundColor = { if (it == colors.surface) shownColors.value.surface else it },
-                        focusRequester = terminalFocus,
-                        primarySelection = primarySelection,
-                        onOpenLink = { scope.launch(Dispatchers.IO) { openLink(it) } },
-                        imageBitmap = ::skiaImageBitmap,
-                    )
-                    ProgressBar(session, Modifier.align(Alignment.TopCenter).padding(horizontal = 8.dp))
-                    SizeOverlay(session, Modifier.align(Alignment.Center))
-                    SlidingSettings(showsSettings, store, isDark, ::toggleSettings, Modifier.align(Alignment.CenterEnd))
+        CompositionLocalProvider(LocalLanguage provides settings.language, LocalLocalization provides localization()) {
+            // Stands out from the windows behind it, where nothing else draws its edges.
+            val border = if (needsTitleBar && !isMaximised) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null
+            val shortcuts = Modifier.onPreviewKeyEvent { event ->
+                val isShortcut = event.key == Key.Comma && (event.isCtrlPressed || event.isMetaPressed)
+                if (isShortcut && event.type == KeyEventType.KeyDown) toggleSettings()
+                isShortcut
+            }
+            val opacity = settings.opacity / 100f
+            val background = MaterialTheme.colorScheme.surface.copy(alpha = opacity)
+            // Transparent, because two translucent backgrounds on top of each other would be less so.
+            Surface(
+                Modifier.fillMaxSize().then(shortcuts),
+                color = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = border,
+            ) {
+                Column(Modifier.padding(if (border != null) border.width else 0.dp)) {
+                    if (needsTitleBar) TitleBar(::toggleSettings)
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        Terminal(
+                            session,
+                            Modifier.fillMaxSize().margin(8.dp, background),
+                            fontFamily = font,
+                            fontSize = settings.fontSize.sp,
+                            backgroundOpacity = opacity,
+                            // Programs can choose another one, which doesn't fade.
+                            backgroundColor = { if (it == colors.surface) shownColors.value.surface else it },
+                            focusRequester = terminalFocus,
+                            primarySelection = primarySelection,
+                            onOpenLink = { scope.launch(Dispatchers.IO) { openLink(it) } },
+                            imageBitmap = ::skiaImageBitmap,
+                        )
+                        ProgressBar(session, Modifier.align(Alignment.TopCenter).padding(horizontal = 8.dp))
+                        SizeOverlay(session, Modifier.align(Alignment.Center))
+                        SlidingSettings(showsSettings, store, isDark, ::toggleSettings, Modifier.align(Alignment.CenterEnd))
+                    }
+                    store.problem?.let { Problem(it.text()) }
+                    (state as? SessionState.Closed)?.cause?.let {
+                        Problem(stringResource(Res.string.terminal_stopped, it.message ?: it))
+                    }
                 }
-                store.problem?.let { Problem(it) }
-                (state as? SessionState.Closed)?.cause?.let { Problem("The terminal has stopped: ${it.message ?: it}") }
             }
         }
     }

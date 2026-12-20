@@ -2,6 +2,7 @@ package dev.varapp.materialterm.desktop.settings
 
 import dev.varapp.materialterm.core.CursorShape
 import dev.varapp.materialterm.core.CursorStyle
+import dev.varapp.materialterm.desktop.language.Language
 
 internal enum class Theme { System, Light, Dark }
 
@@ -25,11 +26,14 @@ internal data class Settings(
     /** In rows. */
     val maxHistory: Int = 10_000,
     val bell: Boolean = true,
+    /** Null for that of the system. */
+    val language: Language? = null,
 ) {
     /** What the file says, with a dot between the name of a table and that of a value in it. */
     fun toMap(): Map<String, Any> = mapOf(
         "theme" to theme.name.lowercase(),
         "bell" to bell,
+        "language" to (language?.tag ?: "system"),
         "colors.source" to colorSource.name.lowercase(),
         "colors.theme" to colorTheme,
         "colors.seed" to colors.seed.toHexColor(),
@@ -80,6 +84,7 @@ internal data class Settings(
                 ),
                 maxHistory = text("history.rows")?.toIntOrNull()?.coerceIn(0, 1_000_000) ?: default.maxHistory,
                 bell = text("bell")?.toBooleanStrictOrNull() ?: default.bell,
+                language = Language.withTag(text("language")),
             )
         }
 

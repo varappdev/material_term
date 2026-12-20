@@ -52,10 +52,39 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.varapp.materialterm.core.CursorShape
 import dev.varapp.materialterm.desktop.Icons
+import dev.varapp.materialterm.desktop.language.Language
 import dev.varapp.materialterm.desktop.monospaceFonts
+import dev.varapp.materialterm.desktop.resources.Res
+import dev.varapp.materialterm.desktop.resources.appearance
+import dev.varapp.materialterm.desktop.resources.automatic_font
+import dev.varapp.materialterm.desktop.resources.background_opacity
+import dev.varapp.materialterm.desktop.resources.bar
+import dev.varapp.materialterm.desktop.resources.bell
+import dev.varapp.materialterm.desktop.resources.bell_description
+import dev.varapp.materialterm.desktop.resources.blinking
+import dev.varapp.materialterm.desktop.resources.blinking_description
+import dev.varapp.materialterm.desktop.resources.block
+import dev.varapp.materialterm.desktop.resources.close_settings
+import dev.varapp.materialterm.desktop.resources.cursor
+import dev.varapp.materialterm.desktop.resources.cursor_shape
+import dev.varapp.materialterm.desktop.resources.dark
+import dev.varapp.materialterm.desktop.resources.font
+import dev.varapp.materialterm.desktop.resources.font_size
+import dev.varapp.materialterm.desktop.resources.history_rows
+import dev.varapp.materialterm.desktop.resources.language
+import dev.varapp.materialterm.desktop.resources.light
+import dev.varapp.materialterm.desktop.resources.percent
+import dev.varapp.materialterm.desktop.resources.reset_settings
+import dev.varapp.materialterm.desktop.resources.settings
+import dev.varapp.materialterm.desktop.resources.system
+import dev.varapp.materialterm.desktop.resources.terminal
+import dev.varapp.materialterm.desktop.resources.theme
+import dev.varapp.materialterm.desktop.resources.underline
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 /** Changes apply at once, so that the terminal next to it shows what they do. It needs the focus for its keys. */
 @Composable
@@ -80,59 +109,94 @@ internal fun SettingsPane(
     ) {
         Column {
             Row(Modifier.padding(start = 24.dp, top = 16.dp, end = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Settings", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmallEmphasized)
-                FilledTonalIconButton(onClose, shapes = IconButtonDefaults.shapes()) { Icon(Icons.Close, "Close the settings") }
+                val style = MaterialTheme.typography.headlineSmallEmphasized
+                Text(stringResource(Res.string.settings), Modifier.weight(1f), style = style)
+                FilledTonalIconButton(onClose, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Icons.Close, stringResource(Res.string.close_settings))
+                }
             }
             Column(Modifier.verticalWheelScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-                Group("Appearance") {
-                    Choice("Theme", Theme.entries, settings.theme, Theme::label, position(0, 4)) { onChange(settings.copy(theme = it)) }
-                    FontChoice(settings.fontFamily, position(1, 4)) { onChange(settings.copy(fontFamily = it)) }
-                    Number("Font size", settings.fontSize, Settings.FONT_SIZES, step = 1, Int::toString, position(2, 4)) {
-                        onChange(settings.copy(fontSize = it))
+                Group(stringResource(Res.string.appearance)) {
+                    val languages = listOf(null) + Language.entries
+                    Menu(
+                        stringResource(Res.string.language),
+                        languages,
+                        settings.language,
+                        { it?.label ?: stringResource(Res.string.system) },
+                        position(0, 5),
+                    ) { onChange(settings.copy(language = it)) }
+                    val themeName = stringResource(Res.string.theme)
+                    Choice(themeName, Theme.entries, settings.theme, { stringResource(it.label) }, position(1, 5)) {
+                        onChange(settings.copy(theme = it))
                     }
-                    Number("Background opacity", settings.opacity, Settings.OPACITIES, step = 5, { "$it%" }, position(3, 4)) {
-                        onChange(settings.copy(opacity = it))
-                    }
+                    FontChoice(settings.fontFamily, position(2, 5)) { onChange(settings.copy(fontFamily = it)) }
+                    Number(
+                        stringResource(Res.string.font_size),
+                        settings.fontSize,
+                        Settings.FONT_SIZES,
+                        step = 1,
+                        { it.toString() },
+                        position(3, 5),
+                    ) { onChange(settings.copy(fontSize = it)) }
+                    Number(
+                        stringResource(Res.string.background_opacity),
+                        settings.opacity,
+                        Settings.OPACITIES,
+                        step = 5,
+                        { stringResource(Res.string.percent, it) },
+                        position(4, 5),
+                    ) { onChange(settings.copy(opacity = it)) }
                 }
                 ColorsGroup(settings, themes, isDark, onChange)
-                Group("Cursor") {
+                Group(stringResource(Res.string.cursor)) {
                     val cursor = settings.cursor
-                    Choice("Shape", CursorShape.entries, cursor.shape, CursorShape::label, position(0, 2)) {
+                    val shapeName = stringResource(Res.string.cursor_shape)
+                    Choice(shapeName, CursorShape.entries, cursor.shape, { stringResource(it.label) }, position(0, 2)) {
                         onChange(settings.copy(cursor = cursor.copy(shape = it)))
                     }
-                    Toggle("Blinking", "Programs such as editors may choose their own cursor", cursor.blinking, position(1, 2)) {
-                        onChange(settings.copy(cursor = cursor.copy(blinking = it)))
-                    }
+                    Toggle(
+                        stringResource(Res.string.blinking),
+                        stringResource(Res.string.blinking_description),
+                        cursor.blinking,
+                        position(1, 2),
+                    ) { onChange(settings.copy(cursor = cursor.copy(blinking = it))) }
                 }
-                Group("Terminal") {
-                    Choice("Rows of history", Settings.HISTORY_SIZES, settings.maxHistory, { "%,d".format(it) }, position(0, 2)) {
-                        onChange(settings.copy(maxHistory = it))
-                    }
-                    Toggle("Bell", "Play a sound when a program asks for attention", settings.bell, position(1, 2)) {
-                        onChange(settings.copy(bell = it))
-                    }
+                Group(stringResource(Res.string.terminal)) {
+                    Choice(
+                        stringResource(Res.string.history_rows),
+                        Settings.HISTORY_SIZES,
+                        settings.maxHistory,
+                        { "%,d".format(it) },
+                        position(0, 2),
+                    ) { onChange(settings.copy(maxHistory = it)) }
+                    Toggle(
+                        stringResource(Res.string.bell),
+                        stringResource(Res.string.bell_description),
+                        settings.bell,
+                        position(1, 2),
+                    ) { onChange(settings.copy(bell = it)) }
                 }
                 // Always enabled, because the keyboard focus would be lost with it.
                 TextButton(
                     { onChange(Settings()) },
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
-                ) { Text("Reset to defaults") }
+                ) { Text(stringResource(Res.string.reset_settings)) }
             }
         }
     }
 }
 
-private val Theme.label get() = when (this) {
-    Theme.System -> "System"
-    Theme.Light -> "Light"
-    Theme.Dark -> "Dark"
+private val Theme.label: StringResource get() = when (this) {
+    Theme.System -> Res.string.system
+    Theme.Light -> Res.string.light
+    Theme.Dark -> Res.string.dark
 }
 
-private val CursorShape.label get() = when (this) {
-    CursorShape.Block -> "Block"
-    CursorShape.Underline -> "Underline"
-    CursorShape.Bar -> "Bar"
+private val CursorShape.label: StringResource get() = when (this) {
+    CursorShape.Block -> Res.string.block
+    CursorShape.Underline -> Res.string.underline
+    CursorShape.Bar -> Res.string.bar
 }
 
 @Composable
@@ -151,7 +215,14 @@ internal fun Group(name: String, items: @Composable () -> Unit) {
 internal fun position(index: Int, count: Int): ListItemShapes = ListItemDefaults.segmentedShapes(index, count)
 
 @Composable
-internal fun <T> Choice(name: String, options: List<T>, chosen: T, label: (T) -> String, shapes: ListItemShapes, onChoose: (T) -> Unit) {
+internal fun <T> Choice(
+    name: String,
+    options: List<T>,
+    chosen: T,
+    label: @Composable (T) -> String,
+    shapes: ListItemShapes,
+    onChoose: (T) -> Unit,
+) {
     SegmentedListItem(
         shapes,
         supportingContent = {
@@ -203,7 +274,7 @@ internal fun Number(
     value: Int,
     range: IntRange,
     step: Int,
-    label: (Int) -> String,
+    label: @Composable (Int) -> String,
     shapes: ListItemShapes,
     onChange: (Int) -> Unit,
 ) {
@@ -214,7 +285,7 @@ internal fun Number(
     SegmentedListItem(
         shapes,
         // As wide for every number, because the slider gets the rest and would move under the mouse.
-        trailingContent = { Text(label(value), Modifier.widthIn(min = 32.dp), textAlign = TextAlign.End) },
+        trailingContent = { Text(label(value), Modifier.widthIn(min = 40.dp), textAlign = TextAlign.End) },
         supportingContent = {
             Slider(state, { onChange(it.roundToInt()) })
         },
@@ -224,12 +295,20 @@ internal fun Number(
 @Composable
 private fun FontChoice(chosen: String?, shapes: ListItemShapes, onChoose: (String?) -> Unit) {
     val installed by produceState(emptyList<String>()) { value = withContext(Dispatchers.IO) { monospaceFonts } }
-    Menu("Font", listOf(null) + installed, chosen, { it ?: AUTOMATIC }, shapes, onChoose)
+    val options = listOf(null) + installed
+    Menu(stringResource(Res.string.font), options, chosen, { it ?: stringResource(Res.string.automatic_font) }, shapes, onChoose)
 }
 
 /** For more options than a [Choice] has room for. */
 @Composable
-internal fun <T> Menu(name: String, options: List<T>, chosen: T, label: (T) -> String, shapes: ListItemShapes, onChoose: (T) -> Unit) {
+internal fun <T> Menu(
+    name: String,
+    options: List<T>,
+    chosen: T,
+    label: @Composable (T) -> String,
+    shapes: ListItemShapes,
+    onChoose: (T) -> Unit,
+) {
     var isOpen by remember { mutableStateOf(false) }
     Box {
         SegmentedListItem(
@@ -255,5 +334,3 @@ internal fun <T> Menu(name: String, options: List<T>, chosen: T, label: (T) -> S
         }
     }
 }
-
-private const val AUTOMATIC = "Automatic"

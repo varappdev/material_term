@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="percent">%1$s%</string>
+
+    <string name="cut">剪下</string>
+    <string name="copy">複製</string>
+    <string name="paste">貼上</string>
+    <string name="select_all">全選</string>
+
+    <string name="minimise">最小化</string>
+    <string name="maximise">最大化</string>
+    <string name="restore">還原</string>
+    <string name="close">關閉</string>
+
+    <string name="settings">設定</string>
+    <string name="close_settings">關閉設定</string>
+    <string name="reset_settings">還原為預設值</string>
+    <string name="system">跟隨系統</string>
+
+    <string name="appearance">外觀</string>
+    <string name="language">語言</string>
+    <string name="theme">主題</string>
+    <string name="light">淺色</string>
+    <string name="dark">深色</string>
+    <string name="font">字型</string>
+    <string name="automatic_font">自動</string>
+    <string name="font_size">字型大小</string>
+    <string name="background_opacity">背景不透明度</string>
+
+    <string name="colors">色彩</string>
+    <string name="color_source">色彩來源</string>
+    <string name="from_material">Material</string>
+    <string name="from_theme">色彩配置</string>
+    <string name="from_own">自訂</string>
+    <string name="color_theme">色彩配置</string>
+    <string name="missing_theme">%1$s（找不到）</string>
+    <string name="color">色彩</string>
+    <string name="second_color">第二種色彩</string>
+    <string name="contrast">對比度</string>
+    <string name="material_version">Material 版本</string>
+    <string name="material_3">Material 3</string>
+    <string name="material_3_expressive">Expressive</string>
+
+    <string name="style">風格</string>
+    <string name="monochrome">單色</string>
+    <string name="neutral">中性</string>
+    <string name="tonal_spot">柔和點綴</string>
+    <string name="vibrant">鮮豔</string>
+    <string name="expressive">富有表現力</string>
+    <string name="rainbow">彩虹</string>
+    <string name="fruit_salad">水果沙拉</string>
+    <string name="content">內容</string>
+    <string name="fidelity">保真</string>
+    <string name="two_colors">雙色 (CMF)</string>
+
+    <string name="android_theme">來自 Android 裝置</string>
+    <string name="android_instructions">執行此指令，複製它輸出的 JSON，然後貼到這裡。</string>
+    <string name="paste_json">貼上 JSON</string>
+    <string name="copy_command">複製指令</string>
+    <string name="no_android_theme">剪貼簿中沒有 Android 主題。</string>
+
+    <string name="cursor">游標</string>
+    <string name="cursor_shape">形狀</string>
+    <string name="block">方塊</string>
+    <string name="underline">底線</string>
+    <string name="bar">直線</string>
+    <string name="blinking">閃爍</string>
+    <string name="blinking_description">編輯器等程式可能會使用自己的游標</string>
+
+    <string name="terminal">終端機</string>
+    <string name="history_rows">歷史記錄行數</string>
+    <string name="bell">提示音</string>
+    <string name="bell_description">程式要求注意時播放音效</string>
+
+    <string name="terminal_stopped">終端機已停止：%1$s</string>
+    <string name="unreadable_settings">無法讀取 %1$s 中的設定：%2$s</string>
+    <string name="unreadable_theme">無法讀取 %1$s 中的色彩配置：%2$s</string>
+    <string name="in_line">%1$s（第 %2$s 行）</string>
+    <string name="theme_without_colors">需要 [dark] 或 [light] 表格</string>
+    <string name="not_a_table">"%1$s" 必須是表格</string>
+    <string name="not_a_color">[%2$s] 中的 "%1$s" 不是 "#12AB9F" 這樣的色彩</string>
+    <string name="missing_key">[%2$s] 中缺少 "%1$s"</string>
+    <string name="not_sixteen_colors">[%1$s] 中的 "ansi" 必須是包含 16 種色彩的清單</string>
+</resources>

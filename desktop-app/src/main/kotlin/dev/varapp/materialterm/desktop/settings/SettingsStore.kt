@@ -4,6 +4,11 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.varapp.materialterm.desktop.language.Message
+import dev.varapp.materialterm.desktop.resources.Res
+import dev.varapp.materialterm.desktop.resources.in_line
+import dev.varapp.materialterm.desktop.resources.unreadable_settings
+import dev.varapp.materialterm.desktop.resources.unreadable_theme
 import io.github.wasabithumb.jtoml.JToml
 import io.github.wasabithumb.jtoml.except.TomlException
 import io.github.wasabithumb.jtoml.except.parse.TomlLocalParseException
@@ -29,7 +34,7 @@ internal class SettingsStore(private val file: Path = defaultFile()) {
     var settings by mutableStateOf(Settings())
 
     /** Why a file can't be read, for the user. */
-    var problem by mutableStateOf<String?>(null)
+    var problem by mutableStateOf<Message?>(null)
         private set
 
     private val themeDirectory = file.resolveSibling("themes")
@@ -67,13 +72,13 @@ internal class SettingsStore(private val file: Path = defaultFile()) {
     }
 
     /** Returns what went wrong, like [reloadThemes]. */
-    private fun reloadSettings(): String? {
+    private fun reloadSettings(): Message? {
         val table = try {
             read()
         } catch (e: IOException) {
-            return "Can't read the settings: $e"
+            return Message(Res.string.unreadable_settings, file, e)
         } catch (e: TomlException) {
-            return "Can't read the settings in $file: ${e.describe()}"
+            return Message(Res.string.unreadable_settings, file, e.describe())
         }
         val changes = changes(settings)
         saved = Settings.from(table::text)
@@ -81,13 +86,13 @@ internal class SettingsStore(private val file: Path = defaultFile()) {
         return null
     }
 
-    private fun reloadThemes(): String? {
-        var problem: String? = null
+    private fun reloadThemes(): Message? {
+        var problem: Message? = null
         val themes = mutableMapOf<String, ColorTheme>()
         for (path in themeFiles()) {
             val id = path.nameWithoutExtension
-            fun fail(reason: String?) {
-                problem = "Can't read the theme in $path: $reason"
+            fun fail(reason: Any) {
+                problem = Message(Res.string.unreadable_theme, path, reason)
                 // It is probably still being edited.
                 ownThemes[id]?.let { themes[id] = it }
             }
@@ -96,11 +101,11 @@ internal class SettingsStore(private val file: Path = defaultFile()) {
             } catch (_: NoSuchFileException) {
                 // Deleted just now, or a link that leads nowhere.
             } catch (e: IOException) {
-                fail(e.toString())
+                fail(e)
             } catch (e: TomlException) {
                 fail(e.describe())
-            } catch (e: IllegalArgumentException) {
-                fail(e.message)
+            } catch (e: ThemeException) {
+                fail(e.reason)
             }
         }
         ownThemes = themes
@@ -173,7 +178,7 @@ internal class SettingsStore(private val file: Path = defaultFile()) {
             System.err.println("Can't save the settings: $e")
         } catch (e: TomlException) {
             // Somebody is still editing it, and wouldn't want to lose that.
-            System.err.println("Can't save the settings, because those in $file have a mistake: ${e.describe()}")
+            System.err.println("Can't save the settings, because those in $file have a mistake: ${e.message}")
         }
     }
 
@@ -206,11 +211,11 @@ internal class SettingsStore(private val file: Path = defaultFile()) {
     }
 }
 
-private fun TomlException.describe(): String? = when {
-    this !is TomlLocalParseException -> message
+private fun TomlException.describe(): Any = when {
+    this !is TomlLocalParseException -> message ?: toString()
     // It counts from 0, and is already past the line if that ended too early.
-    columnNumber == 0 -> rawMessage
-    else -> "$rawMessage in line ${lineNumber + 1}"
+    columnNumber == 0 -> rawMessage.orEmpty()
+    else -> Message(Res.string.in_line, rawMessage, lineNumber + 1)
 }
 
 internal fun TomlTable.text(key: String): String? = get(key)?.takeIf { it.isPrimitive }?.asPrimitive()?.asString()

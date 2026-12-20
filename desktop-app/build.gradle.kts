@@ -35,6 +35,7 @@ dependencies {
     implementation(project(":terminal-pty"))
     implementation(compose.desktop.currentOs)
     implementation(libs.compose.material3)
+    implementation(libs.compose.resources)
     implementation(libs.material.colors)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.jtoml)
@@ -43,6 +44,10 @@ dependencies {
         runtimeOnly(variantOf(library) { classifier(lwjglNatives) })
     }
     testImplementation(kotlin("test"))
+}
+
+compose.resources {
+    packageOfResClass = "dev.varapp.materialterm.desktop.resources"
 }
 
 compose.desktop {
@@ -63,6 +68,8 @@ compose.desktop {
             targetFormats(TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.Dmg, TargetFormat.Msi)
             packageName = "material-term"
             packageVersion = "1.0.0"
+            // Java otherwise only writes numbers the English way.
+            modules("jdk.localedata")
         }
     }
 }

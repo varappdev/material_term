@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="percent">%1$s\u00A0%</string>
+
+    <string name="cut">Ausschneiden</string>
+    <string name="copy">Kopieren</string>
+    <string name="paste">Einfügen</string>
+    <string name="select_all">Alles auswählen</string>
+
+    <string name="minimise">Minimieren</string>
+    <string name="maximise">Maximieren</string>
+    <string name="restore">Wiederherstellen</string>
+    <string name="close">Schließen</string>
+
+    <string name="settings">Einstellungen</string>
+    <string name="close_settings">Einstellungen schließen</string>
+    <string name="reset_settings">Auf Standard zurücksetzen</string>
+    <string name="system">System</string>
+
+    <string name="appearance">Darstellung</string>
+    <string name="language">Sprache</string>
+    <string name="theme">Design</string>
+    <string name="light">Hell</string>
+    <string name="dark">Dunkel</string>
+    <string name="font">Schriftart</string>
+    <string name="automatic_font">Automatisch</string>
+    <string name="font_size">Schriftgröße</string>
+    <string name="background_opacity">Deckkraft des Hintergrunds</string>
+
+    <string name="colors">Farben</string>
+    <string name="color_source">Grundlage</string>
+    <string name="from_material">Material</string>
+    <string name="from_theme">Farbschema</string>
+    <string name="from_own">Eigene</string>
+    <string name="color_theme">Farbschema</string>
+    <string name="missing_theme">%1$s (nicht gefunden)</string>
+    <string name="color">Farbe</string>
+    <string name="second_color">Zweite Farbe</string>
+    <string name="contrast">Kontrast</string>
+    <string name="material_version">Version von Material</string>
+    <string name="material_3">Material 3</string>
+    <string name="material_3_expressive">Expressive</string>
+
+    <string name="style">Stil</string>
+    <string name="monochrome">Monochrom</string>
+    <string name="neutral">Neutral</string>
+    <string name="tonal_spot">Farbtupfer</string>
+    <string name="vibrant">Kräftig</string>
+    <string name="expressive">Ausdrucksstark</string>
+    <string name="rainbow">Regenbogen</string>
+    <string name="fruit_salad">Obstsalat</string>
+    <string name="content">Inhalt</string>
+    <string name="fidelity">Farbtreu</string>
+    <string name="two_colors">Zwei Farben (CMF)</string>
+
+    <string name="android_theme">Von einem Android-Gerät</string>
+    <string name="android_instructions">Führe diesen Befehl aus, kopiere das ausgegebene JSON und füge es hier ein.</string>
+    <string name="paste_json">JSON einfügen</string>
+    <string name="copy_command">Befehl kopieren</string>
+    <string name="no_android_theme">Die Zwischenablage enthält kein Design von Android.</string>
+
+    <string name="cursor">Cursor</string>
+    <string name="cursor_shape">Form</string>
+    <string name="block">Block</string>
+    <string name="underline">Unterstrich</string>
+    <string name="bar">Strich</string>
+    <string name="blinking">Blinken</string>
+    <string name="blinking_description">Programme wie Editoren können ihren eigenen Cursor wählen</string>
+
+    <string name="terminal">Terminal</string>
+    <string name="history_rows">Zeilen im Verlauf</string>
+    <string name="bell">Signalton</string>
+    <string name="bell_description">Einen Ton abspielen, wenn ein Programm um Aufmerksamkeit bittet</string>
+
+    <string name="terminal_stopped">Das Terminal wurde beendet: %1$s</string>
+    <string name="unreadable_settings">Die Einstellungen in %1$s können nicht gelesen werden: %2$s</string>
+    <string name="unreadable_theme">Das Farbschema in %1$s kann nicht gelesen werden: %2$s</string>
+    <string name="in_line">%1$s (Zeile %2$s)</string>
+    <string name="theme_without_colors">Es braucht eine Tabelle [dark] oder [light]</string>
+    <string name="not_a_table">"%1$s" muss eine Tabelle sein</string>
+    <string name="not_a_color">"%1$s" in [%2$s] ist keine Farbe wie "#12AB9F"</string>
+    <string name="missing_key">"%1$s" fehlt in [%2$s]</string>
+    <string name="not_sixteen_colors">"ansi" in [%1$s] muss eine Liste von 16 Farben sein</string>
+</resources>
