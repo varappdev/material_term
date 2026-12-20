@@ -76,7 +76,8 @@ Ctrl+, opens them, and so does the gear in the title bar where there is one. The
 `~/.config/material-term/settings.toml` on Linux, in `~/Library/Application Support/material-term` on macOS
 and in `%APPDATA%\material-term` on Windows. Changes to the file show as soon as
 it is saved, and a mistake in it shows at the bottom of the window. The settings pane only writes what you change there,
-and keeps your comments, but it sorts the keys. New colours fade in, except for text.
+and keeps your comments, but it sorts the keys. New colours fade in, except for text. The pane and our title bar are in
+Google Sans Flex, which comes with the app, with rounded headings.
 
 ```toml
 theme = "dark"
@@ -223,6 +224,9 @@ character again for a newer Unicode. It downloads what Python doesn't have.
 
 Licensed under either of the [Apache License, Version 2.0](LICENSES/Apache-2.0) or the [MIT license](LICENSES/MIT), at
 your option.
+
+Google Sans Flex, in `desktop-app/src/main/composeResources/font`, is under the
+[SIL Open Font License 1.1](LICENSES/OFL-1.1).
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as
 defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.

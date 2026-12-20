@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.varapp.materialterm.core.CursorShape
 import dev.varapp.materialterm.desktop.Icons
+import dev.varapp.materialterm.desktop.googleSansFlexTypography
 import dev.varapp.materialterm.desktop.language.Language
 import dev.varapp.materialterm.desktop.monospaceFonts
 import dev.varapp.materialterm.desktop.resources.Res
@@ -97,6 +98,20 @@ internal fun SettingsPane(
     onChange: (Settings) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+) {
+    MaterialTheme(typography = googleSansFlexTypography()) {
+        Pane(settings, themes, isDark, onChange, onClose, modifier)
+    }
+}
+
+@Composable
+private fun Pane(
+    settings: Settings,
+    themes: List<ColorTheme>,
+    isDark: Boolean,
+    onChange: (Settings) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier,
 ) {
     Surface(
         modifier

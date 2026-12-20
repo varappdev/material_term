@@ -48,7 +48,7 @@ internal fun WindowScope.TitleBar(onOpenSettings: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxHeight().movesWindow().padding(horizontal = 16.dp), Alignment.CenterStart) {
                 Text(
                     if (wantsAttention) "🔔 $title" else title,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = googleSansFlexTypography().titleSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

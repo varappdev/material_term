@@ -1,19 +1,68 @@
 package dev.varapp.materialterm.desktop
 
+import androidx.compose.material3.Typography
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.FontHinting
 import androidx.compose.ui.text.FontRasterizationSettings
 import androidx.compose.ui.text.FontSmoothing
 import androidx.compose.ui.text.PlatformParagraphStyle
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.platform.SystemFont
+import dev.varapp.materialterm.desktop.resources.Res
+import dev.varapp.materialterm.desktop.resources.google_sans_flex
 import org.jetbrains.skia.Font
 import org.jetbrains.skia.FontMgr
 import java.io.IOException
+import org.jetbrains.compose.resources.Font as ResourceFont
 import org.jetbrains.skia.FontStyle as SkiaFontStyle
+
+/** Google Sans Flex, with display, headline and title styles rounded as in Material 3 Expressive. */
+@Composable
+internal fun googleSansFlexTypography(): Typography {
+    val family = googleSansFlex(rounded = false)
+    val rounded = googleSansFlex(rounded = true)
+    return remember(family, rounded) {
+        val plain = Typography(family)
+        fun TextStyle.round() = copy(fontFamily = rounded)
+        plain.copy(
+            displayLarge = plain.displayLarge.round(),
+            displayMedium = plain.displayMedium.round(),
+            displaySmall = plain.displaySmall.round(),
+            headlineLarge = plain.headlineLarge.round(),
+            headlineMedium = plain.headlineMedium.round(),
+            headlineSmall = plain.headlineSmall.round(),
+            titleLarge = plain.titleLarge.round(),
+            titleMedium = plain.titleMedium.round(),
+            titleSmall = plain.titleSmall.round(),
+            displayLargeEmphasized = plain.displayLargeEmphasized.round(),
+            displayMediumEmphasized = plain.displayMediumEmphasized.round(),
+            displaySmallEmphasized = plain.displaySmallEmphasized.round(),
+            headlineLargeEmphasized = plain.headlineLargeEmphasized.round(),
+            headlineMediumEmphasized = plain.headlineMediumEmphasized.round(),
+            headlineSmallEmphasized = plain.headlineSmallEmphasized.round(),
+            titleLargeEmphasized = plain.titleLargeEmphasized.round(),
+            titleMediumEmphasized = plain.titleMediumEmphasized.round(),
+            titleSmallEmphasized = plain.titleSmallEmphasized.round(),
+        )
+    }
+}
+
+/** Variable, so every weight and roundness comes from the same file. */
+@Composable
+private fun googleSansFlex(rounded: Boolean): FontFamily = FontFamily(
+    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map {
+        val roundness = FontVariation.Setting("ROND", if (rounded) 100f else 0f)
+        val settings = FontVariation.Settings(FontVariation.weight(it.weight), roundness)
+        ResourceFont(Res.font.google_sans_flex, it, variationSettings = settings)
+    },
+)
 
 /** [name] is what fontconfig calls it, so that programs that ask for it can find it. */
 internal class TerminalFont(val name: String, val family: FontFamily, val platformStyle: PlatformTextStyle?)
