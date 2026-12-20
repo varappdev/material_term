@@ -419,6 +419,47 @@ class GraphicsTest {
     }
 
     @Test
+    fun reusesImagesAcrossAnimationLoops() {
+        val terminal = terminal().show("i=1,C=1", 2, 1, rgb = 0x112233)
+        terminal.graphics("a=f,i=1,f=24,s=2,v=1,z=50,X=1", pixels(2, 1, 0x445566))
+        terminal.graphics("a=a,i=1,r=1,z=50,s=3,v=1")
+        val firstLoopFrame1 = terminal.images().single().image
+        time += 50.milliseconds
+        assertTrue(terminal.animate())
+        val firstLoopFrame2 = terminal.images().single().image
+        assertNotSame(firstLoopFrame1, firstLoopFrame2)
+        time += 50.milliseconds
+        assertTrue(terminal.animate())
+        assertSame(firstLoopFrame1, terminal.images().single().image)
+        time += 50.milliseconds
+        assertTrue(terminal.animate())
+        assertSame(firstLoopFrame2, terminal.images().single().image)
+        val rgba = ByteArray(2 * 1 * 4)
+        firstLoopFrame2.copyRgbaTo(rgba)
+        assertEquals(listOf(0x44.toByte(), 0x55.toByte(), 0x66.toByte(), (-1).toByte()), rgba.take(4))
+    }
+
+    @Test
+    fun ignoresMoreFlagOnSharedMemoryAndReplacesCoveredAnonymousFrames() {
+        val terminal = terminal()
+        files[ImageLocation.SharedMemory to "/frame"] = pixels(20, 40, 0x112233)
+        // mpv --vo=kitty --vo-kitty-use-shm=yes sends m=1 with t=s and no trailing m=0.
+        terminal.graphics("a=T,t=s,f=24,s=20,v=40,C=1,q=2,m=1", "/frame".encodeToByteArray())
+        assertEquals(1, terminal.images().size)
+        assertEquals(0xFF112233.toInt(), terminal.images().single().image.argbAt(0, 0))
+
+        // Stacking anonymous opaque frames at the same cell replaces the covered frame instead of accumulating.
+        files[ImageLocation.SharedMemory to "/frame"] = pixels(20, 40, 0x445566)
+        terminal.graphics("a=T,t=s,f=24,s=20,v=40,C=1,q=2,m=1", "/frame".encodeToByteArray())
+        assertEquals(1, terminal.images().size)
+        assertEquals(0xFF445566.toInt(), terminal.images().single().image.argbAt(0, 0))
+
+        // Translucent f=32 images on top do not cull the opaque frame underneath.
+        terminal.graphics("a=T,f=32,s=20,v=40,C=1,q=2", ByteArray(20 * 40 * 4) { if (it % 4 == 3) 128.toByte() else -1 })
+        assertEquals(2, terminal.images().size)
+    }
+
+    @Test
     fun survivesNoise() {
         val random = Random(2)
         val keys = "afqtsvSOiIpomNxywhXYcrCUzPQHVd"

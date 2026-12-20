@@ -13,7 +13,18 @@ internal class StoredImage(
 ) {
     enum class Playback { Stopped, WaitingForFrames, Looping }
 
-    class Frame(var content: FrameContent, var gap: Int)
+    class Frame(content: FrameContent, var gap: Int) {
+        var content: FrameContent = content
+            set(value) {
+                field = value
+                cached = null
+                cachedOwnsPixels = false
+            }
+
+        /** Rendered snapshot for identity caching across looping animation frames. */
+        var cached: TerminalImage? = null
+        var cachedOwnsPixels: Boolean = false
+    }
 
     val frames = ArrayList<Frame>()
     var current = 0
@@ -30,8 +41,18 @@ internal class StoredImage(
 
     private var shown: TerminalImage? = null
     private var shownContent: Any? = null
+    private var compositeCacheBytes = 0L
 
     val isIndexed get() = content is IndexedContent
+
+    val isOpaque: Boolean
+        get() = when (content) {
+            is IndexedContent -> !content.hasAlpha
+            is FrameContent -> frames.size == 1 && frames[0].content.let {
+                it.base == null && it.pixels.isOpaque && it.x == 0 && it.y == 0 &&
+                    it.pixels.width == width && it.pixels.height == height
+            }
+        }
 
     /** How much memory it takes. */
     var bytes = 0L
@@ -45,29 +66,60 @@ internal class StoredImage(
     fun updateBytes() {
         // Frames share what they are based on.
         val counted = HashSet<FrameContent>()
-        var pixels = if (content is IndexedContent) width.toLong() * height else 0L
-        for (frame in frames) {
-            var content: FrameContent? = frame.content
+        var total = if (content is IndexedContent) width.toLong() * height * 4 else 0L
+        for (i in frames.indices) {
+            var content: FrameContent? = frames[i].content
             while (content != null && counted.add(content)) {
-                pixels += content.pixels.argb.size
+                total += content.pixels.width.toLong() * content.pixels.height * 4
                 content = content.base
             }
         }
-        bytes = pixels * 4
+        bytes = total
+    }
+
+    /** Clears rendered composite caches once the image leaves view. */
+    fun clearCompositeCache() {
+        if (compositeCacheBytes == 0L) return
+        for (i in frames.indices) {
+            val frame = frames[i]
+            if (frame.cachedOwnsPixels) {
+                frame.cached = null
+                frame.cachedOwnsPixels = false
+            }
+        }
+        compositeCacheBytes = 0L
     }
 
     /** What it looks like now. */
     fun image(colors: ImageColors): TerminalImage {
-        val content = if (content is IndexedContent) colors else frames[current].content
-        shown?.let { if (shownContent == content) return it }
-        val image = when (this.content) {
-            is IndexedContent -> this.content.render(width, height, colors)
-            is FrameContent -> render(frames[current].content)
+        if (this.content is IndexedContent) {
+            shown?.let { if (shownContent == colors) return it }
+            return TerminalImage(this.content.render(width, height, colors)).also {
+                shown = it
+                shownContent = colors
+            }
         }
-        return TerminalImage(image).also {
+        val frame = frames[current]
+        frame.cached?.let {
             shown = it
-            shownContent = content
+            shownContent = frame.content
+            return it
         }
+        shown?.let { if (shownContent === frame.content) return it }
+        val rendered = render(frame.content)
+        val image = TerminalImage(rendered)
+        shown = image
+        shownContent = frame.content
+        val isShared = rendered.rgba === frame.content.pixels.rgba
+        if (isShared) {
+            frame.cached = image
+            frame.cachedOwnsPixels = false
+        } else if (frames.size > 1 && compositeCacheBytes + rendered.rgba.size <= MAX_COMPOSITE_CACHE) {
+            frame.cached = image
+            frame.cachedOwnsPixels = true
+            compositeCacheBytes += rendered.rgba.size
+        }
+        return image
     }
 
     /** All pixels of a frame. */
@@ -79,10 +131,16 @@ internal class StoredImage(
             steps += step
             step = step.base
         }
-        val base = if (step != null) shown!!.argb else null
+        val base = if (step != null) shown!!.rgba else null
         if (steps.isEmpty()) return Pixels(width, height, base!!)
         if (base == null && steps.size == 1 && content.isWhole(width, height)) return content.pixels
-        val canvas = Pixels(width, height, base?.copyOf() ?: IntArray(width * height).apply { fill(steps.last().background) })
+        val byteCount = width * height * 4
+        val rgba = if (base != null) {
+            base.copyOf(byteCount)
+        } else {
+            ByteArray(byteCount).also { fillRgba(it, steps.last().background) }
+        }
+        val canvas = Pixels(width, height, rgba)
         for (index in steps.indices.reversed()) steps[index].run { canvas.draw(pixels, x, y, overwrites) }
         return canvas
     }
@@ -99,7 +157,12 @@ internal class StoredImage(
 
     val isPlaying: Boolean
         get() = isVisible && playback != Playback.Stopped && (maxLoops == 0 || loops < maxLoops) && frames.size > 1 &&
-            frames.any { it.gap > 0 } && (playback == Playback.Looping || current < frames.lastIndex)
+            hasPositiveGap() && (playback == Playback.Looping || current < frames.lastIndex)
+
+    private fun hasPositiveGap(): Boolean {
+        for (i in frames.indices) if (frames[i].gap > 0) return true
+        return false
+    }
 
     /** The time until the next frame. */
     fun remaining(now: ComparableTimeMark): Long = frames[current].gap - (now - (shownAt ?: now)).inWholeMilliseconds
@@ -123,22 +186,45 @@ internal class StoredImage(
     }
 
     fun removeFrame(index: Int) {
-        frames.removeAt(index)
+        val removed = frames.removeAt(index)
+        if (removed.cachedOwnsPixels) {
+            compositeCacheBytes = (compositeCacheBytes - (removed.cached?.rgba?.size ?: 0)).coerceAtLeast(0L)
+        }
         if (current > index || current == frames.size) current--
         updateBytes()
+    }
+
+    private companion object {
+        const val MAX_COMPOSITE_CACHE = 32L * 1024 * 1024
+    }
+}
+
+private fun fillRgba(rgba: ByteArray, color: Int) {
+    if (color == 0) return
+    val r = (color ushr 24).toByte()
+    val g = (color ushr 16).toByte()
+    val b = (color ushr 8).toByte()
+    val a = color.toByte()
+    var i = 0
+    while (i < rgba.size) {
+        rgba[i] = r
+        rgba[i + 1] = g
+        rgba[i + 2] = b
+        rgba[i + 3] = a
+        i += 4
     }
 }
 
 /** The colours that an image may take from the terminal. */
 internal data class ImageColors(val palette: TerminalPalette, val isReversed: Boolean) {
-    /** 0xAARRGGBB by the index in the image. */
+    /** 0x00RRGGBB by the index in the image. */
     fun table(): IntArray {
         val foreground = if (isReversed) palette.background else palette.foreground
         val background = if (isReversed) palette.foreground else palette.background
         val special = intArrayOf(
             background, foreground, palette.selection, foreground, palette.cursor, background, foreground, foreground,
         )
-        return IntArray(256) { (0xFF shl 24) or if (it < FIRST_SPECIAL) palette.indexed[it] else special[it - FIRST_SPECIAL] }
+        return IntArray(256) { if (it < FIRST_SPECIAL) palette.indexed[it] else special[it - FIRST_SPECIAL] }
     }
 
     private companion object {
@@ -149,17 +235,35 @@ internal data class ImageColors(val palette: TerminalPalette, val isReversed: Bo
 internal sealed interface ImageContent
 
 /** Indexes of colours, each with an alpha after it if [hasAlpha]. */
-internal class IndexedContent(private val data: ByteArray, private val hasAlpha: Boolean) : ImageContent {
+internal class IndexedContent(private val data: ByteArray, val hasAlpha: Boolean) : ImageContent {
     fun render(width: Int, height: Int, colors: ImageColors): Pixels {
         val table = colors.table()
-        val argb = IntArray(width * height) {
-            if (hasAlpha) {
-                (table[data[it * 2].toInt() and 0xFF] and 0xFFFFFF) or (data[it * 2 + 1].toInt() shl 24)
-            } else {
-                table[data[it].toInt() and 0xFF]
+        val count = width * height
+        val rgba = ByteArray(count * 4)
+        var dst = 0
+        if (hasAlpha) {
+            var src = 0
+            while (dst < rgba.size) {
+                val rgb = table[data[src].toInt() and 0xFF]
+                rgba[dst] = (rgb ushr 16).toByte()
+                rgba[dst + 1] = (rgb ushr 8).toByte()
+                rgba[dst + 2] = rgb.toByte()
+                rgba[dst + 3] = data[src + 1]
+                src += 2
+                dst += 4
+            }
+        } else {
+            var src = 0
+            while (dst < rgba.size) {
+                val rgb = table[data[src++].toInt() and 0xFF]
+                rgba[dst] = (rgb ushr 16).toByte()
+                rgba[dst + 1] = (rgb ushr 8).toByte()
+                rgba[dst + 2] = rgb.toByte()
+                rgba[dst + 3] = -1
+                dst += 4
             }
         }
-        return Pixels(width, height, argb)
+        return Pixels(width, height, rgba)
     }
 }
 
@@ -172,6 +276,7 @@ internal class FrameContent(
     val x: Int = 0,
     val y: Int = 0,
     val base: FrameContent? = null,
+    /** Packed as 0xRRGGBBAA. */
     val background: Int = 0,
     val overwrites: Boolean = false,
 ) : ImageContent {
@@ -194,26 +299,52 @@ internal fun Pixels.draw(
 ) {
     val columns = minOf(width, this.width - x)
     if (columns <= 0) return
-    for (row in 0 until minOf(height, this.height - y)) {
-        val from = (sourceY + row) * source.width + sourceX
-        val to = (y + row) * this.width + x
-        if (overwrites) {
-            source.argb.copyInto(argb, to, from, from + columns)
-        } else {
-            for (column in 0 until columns) argb[to + column] = blend(argb[to + column], source.argb[from + column])
+    val srcBytes = source.rgba
+    val dstBytes = rgba
+    val rowCount = minOf(height, this.height - y)
+    val spanBytes = columns * 4
+    if (overwrites) {
+        for (row in 0 until rowCount) {
+            val from = ((sourceY + row) * source.width + sourceX) * 4
+            val to = ((y + row) * this.width + x) * 4
+            srcBytes.copyInto(dstBytes, to, from, from + spanBytes)
+        }
+    } else {
+        for (row in 0 until rowCount) {
+            var from = ((sourceY + row) * source.width + sourceX) * 4
+            var to = ((y + row) * this.width + x) * 4
+            val toEnd = to + spanBytes
+            while (to < toEnd) {
+                val alpha = srcBytes[from + 3].toInt() and 0xFF
+                if (alpha == 0xFF) {
+                    dstBytes[to] = srcBytes[from]
+                    dstBytes[to + 1] = srcBytes[from + 1]
+                    dstBytes[to + 2] = srcBytes[from + 2]
+                    dstBytes[to + 3] = -1
+                } else if (alpha != 0) {
+                    val underAlpha = dstBytes[to + 3].toInt() and 0xFF
+                    if (underAlpha == 0) {
+                        dstBytes[to] = srcBytes[from]
+                        dstBytes[to + 1] = srcBytes[from + 1]
+                        dstBytes[to + 2] = srcBytes[from + 2]
+                        dstBytes[to + 3] = srcBytes[from + 3]
+                    } else {
+                        val overWeight = alpha * 0xFF
+                        val underWeight = underAlpha * (0xFF - alpha)
+                        val total = overWeight + underWeight
+                        val half = total ushr 1
+                        val r = ((srcBytes[from].toInt() and 0xFF) * overWeight + (dstBytes[to].toInt() and 0xFF) * underWeight + half) / total
+                        val g = ((srcBytes[from + 1].toInt() and 0xFF) * overWeight + (dstBytes[to + 1].toInt() and 0xFF) * underWeight + half) / total
+                        val b = ((srcBytes[from + 2].toInt() and 0xFF) * overWeight + (dstBytes[to + 2].toInt() and 0xFF) * underWeight + half) / total
+                        dstBytes[to] = r.toByte()
+                        dstBytes[to + 1] = g.toByte()
+                        dstBytes[to + 2] = b.toByte()
+                        dstBytes[to + 3] = ((total + 127) / 0xFF).toByte()
+                    }
+                }
+                from += 4
+                to += 4
+            }
         }
     }
-}
-
-private fun blend(under: Int, over: Int): Int {
-    val alpha = over ushr 24
-    val underAlpha = under ushr 24
-    if (alpha == 0xFF || underAlpha == 0) return over
-    if (alpha == 0) return under
-    val overWeight = alpha * 0xFF
-    val underWeight = underAlpha * (0xFF - alpha)
-    val total = overWeight + underWeight
-    fun channel(shift: Int) =
-        ((((over ushr shift) and 0xFF) * overWeight + ((under ushr shift) and 0xFF) * underWeight + total / 2) / total) shl shift
-    return (((total + 127) / 0xFF) shl 24) or channel(16) or channel(8) or channel(0)
 }

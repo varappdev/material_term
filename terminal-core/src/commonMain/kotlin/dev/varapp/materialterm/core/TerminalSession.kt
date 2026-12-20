@@ -15,7 +15,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.channels.onFailure
 import kotlinx.coroutines.channels.onSuccess
-import kotlinx.coroutines.channels.produce
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -54,6 +53,8 @@ class TerminalSession(
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     /** How much memory images may take. The main and the alternate screen have this much each. */
     maxImageBytes: Long = DEFAULT_MAX_IMAGE_BYTES,
+    /** Optional zlib (RFC 1950) decoder returning at most `limit` bytes, or null on corrupt input. */
+    inflate: ((data: ByteArray, offset: Int, length: Int, limit: Int, expected: Int) -> ByteArray?)? = null,
 ) {
     private val commands = Channel<() -> Unit>(Channel.UNLIMITED)
     private val input = Channel<ByteArray>(Channel.UNLIMITED)
@@ -96,6 +97,12 @@ class TerminalSession(
                 connection?.readImage(location, name, offset, maxLength)
             } catch (_: Exception) {
                 null
+            }
+
+            override fun inflateZlib(data: ByteArray, offset: Int, length: Int, limit: Int, expected: Int): ByteArray {
+                if (inflate == null) return inflate(data, limit, expected, length, offset)
+                return inflate.invoke(data, offset, length, limit, expected)
+                    ?: throw CorruptDataException("Not in the zlib format")
             }
         },
         maxImageBytes,
@@ -230,12 +237,15 @@ class TerminalSession(
         if (text.isNotEmpty()) input.trySend(text.encodeToByteArray())
     }
 
+    private class OutputChunk(val bytes: ByteArray, val length: Int)
+
     private suspend fun run() = coroutineScope {
         // The terminal has to react before, during and after the connection.
-        val output = Channel<ByteArray>(OUTPUT_CHUNKS)
+        val output = Channel<OutputChunk>(OUTPUT_CHUNKS)
+        val freeBuffers = Channel<ByteArray>(OUTPUT_CHUNKS + 2)
         launch {
             val cause = try {
-                communicate(connector.connect(firstSize.await()), output)
+                communicate(connector.connect(firstSize.await()), output, freeBuffers)
                 null
             } catch (e: CancellationException) {
                 throw e
@@ -244,36 +254,38 @@ class TerminalSession(
             }
             output.close(cause)
         }
-        process(output)
+        process(output, freeBuffers)
     }
 
     /** Passes everything in both directions until the other end has nothing more to say. */
-    private suspend fun communicate(connection: TerminalConnection, output: Channel<ByteArray>) = coroutineScope {
+    private suspend fun communicate(
+        connection: TerminalConnection,
+        output: Channel<OutputChunk>,
+        freeBuffers: Channel<ByteArray>,
+    ) = coroutineScope {
         this@TerminalSession.connection = connection
         _state.value = SessionState.Connected
         // Separate, because reading may block its thread and only stops when the connection is closed.
-        val reader = produceOutput(connection)
+        val reader = launch {
+            while (true) {
+                val buffer = freeBuffers.tryReceive().getOrNull() ?: ByteArray(OUTPUT_CHUNK_SIZE)
+                val length = connection.read(buffer)
+                if (length < 0) break
+                output.send(OutputChunk(buffer, length))
+            }
+        }
         val writer = launch {
             // If the other end doesn't take any more, it has ended, and reading will show that too.
             runCatchingIo { for (bytes in input) connection.write(bytes) }
         }
         val resizer = launch { runCatchingIo { for (size in sizes) connection.resize(size) } }
         try {
-            for (bytes in reader) output.send(bytes)
+            reader.join()
         } finally {
             connection.close()
+            reader.cancel()
             writer.cancel()
             resizer.cancel()
-        }
-    }
-
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private fun CoroutineScope.produceOutput(connection: TerminalConnection): ReceiveChannel<ByteArray> = produce {
-        val buffer = ByteArray(OUTPUT_CHUNK_SIZE)
-        while (true) {
-            val length = connection.read(buffer)
-            if (length < 0) break
-            send(buffer.copyOf(length))
         }
     }
 
@@ -288,7 +300,7 @@ class TerminalSession(
 
     /** The only place that touches the emulator. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    private suspend fun process(output: ReceiveChannel<ByteArray>) {
+    private suspend fun process(output: ReceiveChannel<OutputChunk>, freeBuffers: Channel<ByteArray>) {
         val context = currentCoroutineContext()
         var isOpen = true
         while (true) {
@@ -297,7 +309,7 @@ class TerminalSession(
             if (emulator.synchronizedUpdate && updateStart.elapsedNow() > MAX_UPDATE_TIME) emulator.endSynchronizedUpdate()
             if (emulator.animate()) isDirty = true
             // Draw when there is nothing else to do, or when it is about time.
-            val isIdle = commands.isEmpty && (!isOpen || output.isEmpty)
+            val isIdle = commands.isEmpty && (!isOpen || output.isEmpty) && !emulator.isUploading
             if (isDirty && !emulator.synchronizedUpdate && (isIdle || isFrameDue())) publish()
 
             // Drain what is ready without paying for select() and timeout scheduling on every chunk.
@@ -314,7 +326,9 @@ class TerminalSession(
             if (isOpen) {
                 val chunk = output.tryReceive()
                 if (chunk.isSuccess) {
-                    emulator.feed(chunk.getOrThrow())
+                    val data = chunk.getOrThrow()
+                    emulator.feed(data.bytes, data.length)
+                    freeBuffers.trySend(data.bytes)
                     isDirty = true
                     continue
                 } else if (chunk.isClosed) {
@@ -335,9 +349,10 @@ class TerminalSession(
                 shownFrames.onReceive { isDisplayReady = true }
                 if (isOpen) {
                     output.onReceiveCatching { result ->
-                        result.onSuccess {
+                        result.onSuccess { data ->
                             // Feeding may publish a frame, but there can be more output after it.
-                            emulator.feed(it)
+                            emulator.feed(data.bytes, data.length)
+                            freeBuffers.trySend(data.bytes)
                             isDirty = true
                         }.onFailure { cause ->
                             isOpen = false
@@ -363,7 +378,7 @@ class TerminalSession(
 
     private companion object {
         const val OUTPUT_CHUNK_SIZE = 64 * 1024
-        const val OUTPUT_CHUNKS = 4
+        const val OUTPUT_CHUNKS = 8
 
         /** How long to wait for a display that doesn't say when it is ready. */
         val FRAME_TIME = 16.milliseconds

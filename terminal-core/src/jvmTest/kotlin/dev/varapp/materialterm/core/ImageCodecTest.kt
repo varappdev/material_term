@@ -68,8 +68,8 @@ class ImageCodecTest {
                 for (y in 0 until height) for (x in 0 until width) {
                     val name = "kind $kind, $width×$height, $isInterlaced, $x $y"
                     // Java shows grey as if it were linear.
-                    if (kind == 2) assertEquals(image.raster.getSample(x, y, 0), pixels.argb[y * width + x] and 0xFF, name)
-                    else assertEquals(expected.getRGB(x, y), pixels.argb[y * width + x], name)
+                    if (kind == 2) assertEquals(image.raster.getSample(x, y, 0), pixels.argbAt(x, y) and 0xFF, name)
+                    else assertEquals(expected.getRGB(x, y), pixels.argbAt(x, y), name)
                 }
             }
         }

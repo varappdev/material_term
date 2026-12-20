@@ -49,8 +49,8 @@ internal interface VtHandler {
     fun osc(text: String)
     fun dcs(text: String)
 
-    /** The first [length] of [bytes]. They are only valid during the call. */
-    fun apc(bytes: ByteArray, length: Int)
+    /** Bytes in `[start, end)`. They are only valid during the call. */
+    fun apc(bytes: ByteArray, start: Int, end: Int)
 }
 
 /**
@@ -90,15 +90,7 @@ internal class VtParser(private val handler: VtHandler) {
                     decode(bytes[index].toInt() and 0xFF)
                     index + 1
                 }
-                State.Apc -> {
-                    val next = addData(bytes, index, length)
-                    if (next < length) {
-                        decode(bytes[next].toInt() and 0xFF)
-                        next + 1
-                    } else {
-                        next
-                    }
-                }
+                State.Apc -> feedApc(bytes, index, length)
                 else -> {
                     decode(bytes[index].toInt() and 0xFF)
                     index + 1
@@ -123,7 +115,7 @@ internal class VtParser(private val handler: VtHandler) {
                         return index + 2
                     }
                     if (next == '_'.code) {
-                        enter(State.Apc)
+                        state = State.Apc
                         dataSize = 0
                         return index + 2
                     }
@@ -231,18 +223,61 @@ internal class VtParser(private val handler: VtHandler) {
         return index
     }
 
-    /** Takes everything until the next control character at once. Returns where that is. */
-    private fun addData(bytes: ByteArray, start: Int, length: Int): Int {
+    /** Takes APC payload directly when complete in [bytes], falling back to [data] across chunks. */
+    private fun feedApc(bytes: ByteArray, start: Int, length: Int): Int {
         var end = start
-        while (end < length && bytes[end] >= 0x20) end++
-        val size = dataSize + end - start
-        if (size > MAX_STRING) {
-            state = State.IgnoredString
-            return end
+        // Scan 4 bytes at a time: ((b - 0x20) or b) >= 0 holds iff signed byte b is in 0x20..0x7F.
+        val fastLimit = length - 3
+        while (end < fastLimit) {
+            val b0 = bytes[end].toInt()
+            val b1 = bytes[end + 1].toInt()
+            val b2 = bytes[end + 2].toInt()
+            val b3 = bytes[end + 3].toInt()
+            if ((((b0 - 0x20) or b0) or ((b1 - 0x20) or b1) or ((b2 - 0x20) or b2) or ((b3 - 0x20) or b3)) < 0) break
+            end += 4
         }
-        if (size > data.size) data = data.copyOf(maxOf(size, data.size * 2))
-        bytes.copyInto(data, dataSize, start, end)
-        dataSize = size
+        while (end < length && bytes[end] >= 0x20) end++
+        if (dataSize == 0 && end < length) {
+            val term = bytes[end].toInt()
+            if (term == 0x1B || term == BEL) {
+                val count = end - start
+                if (count <= MAX_STRING) handler.apc(bytes, start, end)
+                if (term == 0x1B) {
+                    if (end + 1 < length && bytes[end + 1] == '\\'.code.toByte()) {
+                        state = State.Ground
+                        return end + 2
+                    }
+                    enter(State.Escape)
+                    return end + 1
+                }
+                state = State.Ground
+                return end + 1
+            }
+        }
+        val count = end - start
+        if (count > 0) {
+            val size = dataSize + count
+            if (size > MAX_STRING) {
+                state = State.IgnoredString
+                dataSize = 0
+                return end
+            }
+            if (size > data.size) data = data.copyOf(maxOf(size, data.size * 2))
+            bytes.copyInto(data, dataSize, start, end)
+            dataSize = size
+        }
+        if (end < length) {
+            val term = bytes[end].toInt()
+            if (term == 0x1B && end + 1 < length && bytes[end + 1] == '\\'.code.toByte()) {
+                val len = dataSize
+                dataSize = 0
+                state = State.Ground
+                handler.apc(data, 0, len)
+                return end + 2
+            }
+            decode(term and 0xFF)
+            return end + 1
+        }
         return end
     }
 
@@ -381,7 +416,11 @@ internal class VtParser(private val handler: VtHandler) {
                 string.clear()
                 handler.dcs(text)
             }
-            State.Apc -> handler.apc(data, dataSize)
+            State.Apc -> {
+                val len = dataSize
+                dataSize = 0
+                handler.apc(data, 0, len)
+            }
             else -> {}
         }
     }

@@ -7,53 +7,74 @@ import dev.varapp.materialterm.core.TerminalImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Keeps the images in view in a form that can be drawn. */
-internal class ImageBitmaps {
-    private var bitmaps = emptyMap<TerminalImage, ImageBitmap>()
+/** Keeps the images in view in a form that can be drawn, with a bounded LRU cache so looping animations stay warm. */
+internal class ImageBitmaps(
+    private val createBitmap: (TerminalImage) -> ImageBitmap = ::defaultImageBitmap,
+) {
+    private val cache = LinkedHashMap<TerminalImage, ImageBitmap>()
+    private var cachedBytes = 0L
 
-    val isEmpty: Boolean get() = bitmaps.isEmpty()
+    val isEmpty: Boolean get() = cache.isEmpty()
 
-    operator fun get(image: TerminalImage): ImageBitmap? = bitmaps[image]
+    operator fun get(image: TerminalImage): ImageBitmap? = cache[image]
 
-    /** Prepares what [placements] need, away from the thread that draws. Forgets the others. */
+    /** Prepares what [placements] need, away from the thread that draws. Evicts older unused bitmaps above budget. */
     suspend fun load(placements: List<ImagePlacement>) {
         if (placements.isEmpty()) {
-            if (bitmaps.isNotEmpty()) bitmaps = emptyMap()
+            if (cache.isNotEmpty()) {
+                cache.clear()
+                cachedBytes = 0L
+            }
             return
         }
-        var hasMissing = false
+        var missing: LinkedHashSet<TerminalImage>? = null
         for (index in placements.indices) {
-            if (placements[index].image !in bitmaps) {
-                hasMissing = true
-                break
+            val image = placements[index].image
+            if (image !in cache) {
+                if (missing == null) missing = LinkedHashSet()
+                missing += image
             }
         }
-        if (!hasMissing && allUsedBy(placements)) return
-        val images = placements.mapTo(LinkedHashSet()) { it.image }
-        val missing = if (hasMissing) images.filter { it !in bitmaps } else emptyList()
-        val loaded = if (missing.isEmpty()) emptyMap() else withContext(Dispatchers.Default) { missing.associateWith { it.toImageBitmap() } }
-        bitmaps = images.associateWith { bitmaps[it] ?: loaded.getValue(it) }
-    }
-
-    private fun allUsedBy(placements: List<ImagePlacement>): Boolean {
-        for (image in bitmaps.keys) {
-            var found = false
+        if (missing != null) {
+            val toLoad = missing
+            val loaded = withContext(Dispatchers.Default) {
+                toLoad.associateWith(createBitmap)
+            }
+            for ((image, bitmap) in loaded) {
+                if (cache.put(image, bitmap) == null) cachedBytes += imageBytes(image)
+            }
+        }
+        // Promote currently visible entries so eviction always drops the least recently shown images first.
+        if (cachedBytes > MAX_CACHED_BYTES) {
+            val active = HashSet<TerminalImage>(placements.size * 2 + 1)
             for (index in placements.indices) {
-                if (placements[index].image === image) {
-                    found = true
-                    break
+                val image = placements[index].image
+                if (active.add(image)) {
+                    cache.remove(image)?.let { cache[image] = it }
                 }
             }
-            if (!found) return false
+            val iterator = cache.entries.iterator()
+            while (cachedBytes > MAX_CACHED_BYTES && iterator.hasNext()) {
+                val entry = iterator.next()
+                if (entry.key !in active) {
+                    iterator.remove()
+                    cachedBytes -= imageBytes(entry.key)
+                }
+            }
         }
-        return true
+    }
+
+    private fun imageBytes(image: TerminalImage): Long = image.width.toLong() * image.height * 4
+
+    private companion object {
+        const val MAX_CACHED_BYTES = 64L * 1024 * 1024
     }
 }
 
 /** Compose has no common way to make an image of pixels, but it can read files. BMP is the one without compression. */
-private fun TerminalImage.toImageBitmap(): ImageBitmap {
+internal fun defaultImageBitmap(image: TerminalImage): ImageBitmap {
     val headerSize = 14 + 108
-    val file = ByteArray(headerSize + width * height * 4)
+    val file = ByteArray(headerSize + image.width * image.height * 4)
     var position = 0
     fun put(vararg values: Int) {
         for (value in values) repeat(4) { file[position++] = (value ushr (8 * it)).toByte() }
@@ -62,18 +83,17 @@ private fun TerminalImage.toImageBitmap(): ImageBitmap {
     file[position++] = 'M'.code.toByte()
     put(file.size, 0, headerSize)
     // A negative height puts the first row at the top. The colours have 32 bits, and their places follow.
-    put(108, width, -height, 1 or (32 shl 16), 3, 0, 0, 0, 0, 0)
+    put(108, image.width, -image.height, 1 or (32 shl 16), 3, 0, 0, 0, 0, 0)
     put(0xFF0000, 0xFF00, 0xFF, 0xFF shl 24, SRGB)
-    position = headerSize
-    for (y in 0 until height) {
-        for (x in 0 until width) {
-            val argb = argbAt(x, y)
-            file[position] = argb.toByte()
-            file[position + 1] = (argb ushr 8).toByte()
-            file[position + 2] = (argb ushr 16).toByte()
-            file[position + 3] = (argb ushr 24).toByte()
-            position += 4
-        }
+    image.copyRgbaTo(file, headerSize)
+    // BMP expects BGRA byte order; swap R and B in place.
+    var p = headerSize
+    val end = file.size
+    while (p < end) {
+        val r = file[p]
+        file[p] = file[p + 2]
+        file[p + 2] = r
+        p += 4
     }
     return file.decodeToImageBitmap()
 }

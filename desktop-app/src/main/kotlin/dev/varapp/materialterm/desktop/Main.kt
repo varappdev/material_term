@@ -35,6 +35,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
@@ -48,8 +50,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.varapp.materialterm.core.SessionState
+import dev.varapp.materialterm.core.TerminalImage
 import dev.varapp.materialterm.core.TerminalPalette
 import dev.varapp.materialterm.core.TerminalSession
+import java.util.zip.DataFormatException
+import java.util.zip.Inflater
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorSpace
+import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.ImageInfo
 import dev.varapp.materialterm.desktop.settings.SettingsPane
 import dev.varapp.materialterm.desktop.settings.SettingsStore
 import dev.varapp.materialterm.desktop.settings.Theme
@@ -74,7 +84,7 @@ private fun WindowScope.App(command: List<String>) {
     val settings = store.settings
     SaveChanges(store)
     val session = remember {
-        TerminalSession(scope, PtyConnector(command.ifEmpty { PtyConnector.defaultShell() }))
+        TerminalSession(scope, PtyConnector(command.ifEmpty { PtyConnector.defaultShell() }), inflate = ::jvmInflate)
     }
     val sessionTitle by session.title.collectAsState()
     val state by session.state.collectAsState()
@@ -132,6 +142,7 @@ private fun WindowScope.App(command: List<String>) {
                         focusRequester = terminalFocus,
                         primarySelection = primarySelection,
                         onOpenLink = { scope.launch(Dispatchers.IO) { openLink(it) } },
+                        imageBitmap = ::skiaImageBitmap,
                     )
                     SlidingSettings(showsSettings, store, ::toggleSettings, Modifier.align(Alignment.CenterEnd))
                 }
@@ -199,4 +210,39 @@ private fun terminalPalette(colors: ColorScheme, base: TerminalPalette): Termina
         cursor = colors.primary.rgb(),
         selection = colors.secondaryContainer.rgb(),
     )
+}
+
+/** Uploads raw RGBA pixels directly to a Skia bitmap, avoiding the BMP round-trip used by the common fallback. */
+private fun skiaImageBitmap(image: TerminalImage): ImageBitmap {
+    val bytes = ByteArray(image.width * image.height * 4)
+    image.copyRgbaTo(bytes)
+    val info = ImageInfo(image.width, image.height, ColorType.RGBA_8888, ColorAlphaType.UNPREMUL, ColorSpace.sRGB)
+    val bitmap = Bitmap()
+    bitmap.installPixels(info, bytes, image.width * 4)
+    bitmap.setImmutable()
+    return bitmap.asComposeImageBitmap()
+}
+
+/** Native zlib unpacking for `o=z` transfers and PNG IDAT streams. */
+private fun jvmInflate(data: ByteArray, offset: Int, length: Int, limit: Int, expected: Int): ByteArray? {
+    if (length < 2 || data[offset].toInt() and 0x0F != 8 || data[offset + 1].toInt() and 0x20 != 0) return null
+    val inflater = Inflater()
+    return try {
+        inflater.setInput(data, offset, length)
+        var out = ByteArray(expected.coerceIn(minOf(limit, 1024), limit))
+        var size = 0
+        while (!inflater.finished() && size < limit) {
+            if (size == out.size) {
+                out = out.copyOf(minOf(limit.toLong(), out.size.toLong() * 2).toInt())
+            }
+            val count = inflater.inflate(out, size, minOf(out.size, limit) - size)
+            if (count == 0 && (inflater.needsInput() || inflater.needsDictionary())) return null
+            size += count
+        }
+        if (size == out.size) out else out.copyOf(size)
+    } catch (_: DataFormatException) {
+        null
+    } finally {
+        inflater.end()
+    }
 }

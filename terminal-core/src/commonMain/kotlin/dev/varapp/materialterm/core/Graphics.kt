@@ -21,6 +21,8 @@ internal class Graphics(private val host: Host) {
         val timeSource: TimeSource.WithComparableMarks
         fun reply(text: String)
         fun readImage(location: ImageLocation, name: String, offset: Long, maxLength: Int): ByteArray?
+        fun inflateZlib(data: ByteArray, offset: Int, length: Int, limit: Int, expected: Int): ByteArray =
+            inflate(data, limit, expected, length, offset)
     }
 
     /** Where the screen and its cursor are when a command comes. */
@@ -87,8 +89,8 @@ internal class Graphics(private val host: Host) {
     }
 
     /** An image of which more parts are to come. */
-    private class Upload(val command: GraphicsCommand) {
-        var data = ByteArray(0)
+    private class Upload(val command: GraphicsCommand, initialCapacity: Int = 0) {
+        var data = if (initialCapacity > 0) ByteArray(initialCapacity) else EMPTY_BYTES
         var size = 0
         var quiet = command.long('q')
         var error: GraphicsException? = null
@@ -97,21 +99,33 @@ internal class Graphics(private val host: Host) {
     private class GraphicsException(val code: String, message: String) : Exception(message)
 
     private val images = ArrayList<StoredImage>()
+    private val imagesById = HashMap<Long, StoredImage>()
     private val placements = ArrayList<Placement>()
+    private val scratchCommand = GraphicsCommand()
+    private val zlibInflater: ZlibInflater = { data, offset, length, limit, expected ->
+        host.inflateZlib(data, offset, length, limit, expected)
+    }
     private var upload: Upload? = null
     private var nextId = FIRST_OWN_ID
 
+    /** True while receiving a multi-chunk image transfer. */
+    val isUploading: Boolean get() = upload != null
+
     /** Does what the [command] says. Returns how far that moves the cursor, or null if it stays. */
     fun execute(bytes: ByteArray, start: Int, end: Int, site: Site): Extent? {
-        val command = GraphicsCommand.parse(bytes, start, end) ?: return null
+        val command = scratchCommand
+        if (!command.parseInto(bytes, start, end)) return null
         val action = command.char('a', 't')
         if (action == 'q' && command.has('e')) {
             if (command.long('i') != 0L && command.long('q') == 0L) send(command, command.long('i'), supportedKeys(command))
             return null
         }
-        removeForgotten(site)
+        // Skip scanning placements on intermediate chunks of a multi-part upload.
+        if (action == 't' || action == 'T' || action == 'q' || action == 'f') {
+            return receive(command, bytes, end, site)
+        }
+        if (placements.isNotEmpty()) removeForgotten(site)
         when (action) {
-            't', 'T', 'q', 'f' -> return receive(command, bytes, end, site)
             'd' -> {
                 upload = null
                 delete(command, site)
@@ -191,29 +205,65 @@ internal class Graphics(private val host: Host) {
     private fun receive(command: GraphicsCommand, bytes: ByteArray, end: Int, site: Site): Extent? {
         val unfinished = upload
         // Anything else is new. The program before may have ended in the middle of its image.
-        val continues = unfinished != null && CONTENT_KEYS.none(command::has) &&
+        val continues = unfinished != null && !command.hasAny(GraphicsCommand.CONTENT_MASK) &&
             (!command.has('a') || command.char('a', 't') == unfinished.command.char('a', 't'))
-        val upload = if (continues) unfinished else Upload(command)
-        if (command.has('q')) upload.quiet = command.long('q')
-        append(upload, bytes, command.dataStart, end)
-        if (command.long('m') == 1L) {
-            this.upload = upload
+        // Per the kitty protocol, chunking (`m=1`) only applies to direct transmission (`t=d`).
+        val isMore = command.long('m') == 1L && (continues || command.char('t', 'd') == 'd')
+        val current = if (continues) {
+            unfinished
+        } else {
+            val saved = if (isMore) command.copy() else command
+            Upload(saved, initialUploadCapacity(saved, isMore, end - command.dataStart))
+        }
+        if (command.has('q')) current.quiet = command.long('q')
+        append(current, bytes, command.dataStart, end)
+        if (isMore) {
+            this.upload = current
             return null
         }
         this.upload = null
-        return finish(upload, site)
+        if (placements.isNotEmpty()) removeForgotten(site)
+        return finish(current, site)
+    }
+
+    /** Sizes the buffer up front when the protocol already tells us the raw image size, avoiding repeated doublings. */
+    private fun initialUploadCapacity(command: GraphicsCommand, isMore: Boolean, encodedLength: Int): Int {
+        val limit = minOf(host.maxImageBytes, MAX_DATA)
+        if (isMore && command.char('t', 'd') == 'd' && !command.has('o')) {
+            val format = if (command.has('f')) command.long('f') else 32L
+            if (format == 8L || format == 16L || format == 24L || format == 32L) {
+                val width = command.int('s')
+                val height = command.int('v')
+                if (width in 1..MAX_SIDE && height in 1..MAX_SIDE) {
+                    val expected = width.toLong() * height * (format / 8)
+                    if (expected in 1..limit) {
+                        // Extra 3 bytes cover Base64's upper bound on the final chunk without growing.
+                        return minOf(expected + 3, limit).toInt()
+                    }
+                }
+            }
+            return minOf(maxOf(encodedLength / 4 * 3 + 3L, 64L * 1024), limit).toInt()
+        }
+        return 0
     }
 
     private fun append(upload: Upload, bytes: ByteArray, start: Int, end: Int) {
         if (upload.error != null) return
-        val needed = upload.size + (end - start) / 4 * 3 + 3
-        if (needed > minOf(host.maxImageBytes, MAX_DATA)) {
+        val encoded = end - start
+        if (encoded <= 0) return
+        val maxData = minOf(host.maxImageBytes, MAX_DATA)
+        val needed = upload.size.toLong() + (encoded / 4) * 3 + 3
+        if (needed > maxData) {
             upload.error = GraphicsException("EFBIG", "Too much data")
-            upload.data = ByteArray(0)
+            upload.data = EMPTY_BYTES
             return
         }
+        val neededInt = needed.toInt()
         // Most images come in many parts.
-        if (needed > upload.data.size) upload.data = upload.data.copyOf(if (upload.size == 0) needed else needed * 2)
+        if (neededInt > upload.data.size) {
+            val nextSize = if (upload.size == 0) neededInt else minOf(maxData, maxOf(needed, upload.data.size.toLong() * 2)).toInt()
+            upload.data = upload.data.copyOf(nextSize)
+        }
         try {
             upload.size += BASE64.decodeIntoByteArray(bytes, upload.data, upload.size, start, end)
         } catch (_: IllegalArgumentException) {
@@ -239,10 +289,11 @@ internal class Graphics(private val host: Host) {
                 'f' -> addFrame(command, find(command), load(upload))
                 else -> {
                     val loaded = load(upload)
-                    if (id != 0L) remove(images.filter { it.id == id })
+                    if (id != 0L) imagesById[id]?.let { remove(listOf(it)) }
                     if (id != 0L || action == 'T') {
                         val image = StoredImage(id, number, loaded.width, loaded.height, loaded.content)
                         images += image
+                        if (id != 0L) imagesById[id] = image
                         makeRoom(image)
                         if (action == 'T') {
                             try {
@@ -259,7 +310,7 @@ internal class Graphics(private val host: Host) {
     }
 
     private fun freeId(): Long {
-        while (images.any { it.id == nextId }) nextId++
+        while (nextId in imagesById) nextId++
         return nextId++
     }
 
@@ -299,49 +350,75 @@ internal class Graphics(private val host: Host) {
         val bytesPerPixel = format.toInt() / 8
         val size = if (isPng) minOf(host.maxImageBytes, MAX_DATA).toInt() else width * height * bytesPerPixel
 
-        var data = if (upload.size == upload.data.size) upload.data else upload.data.copyOf(upload.size)
+        var data = upload.data
+        var dataLength = upload.size
         if (location != null) {
             val length = command.int('S')
             val maxLength = if (length > 0) minOf(length.toLong(), MAX_DATA).toInt() else if (isCompressed) MAX_DATA.toInt() else size
-            data = host.readImage(location, data.decodeToString(), command.long('O'), maxLength) ?: failToRead()
-            if (data.size < length) failToRead()
+            val name = data.decodeToString(0, dataLength)
+            data = host.readImage(location, name, command.long('O'), maxLength) ?: failToRead()
+            dataLength = data.size
+            if (dataLength < length) failToRead()
         }
-        if (isCompressed) data = inflate(data, size, if (isPng) command.int('S') else size)
+        if (isCompressed) {
+            data = host.inflateZlib(data, 0, dataLength, size, if (isPng) command.int('S') else size)
+            dataLength = data.size
+        }
         if (isPng) {
-            val pixels = decodePng(data, MAX_SIDE, maxPixels)
+            val pixels = decodePng(data, MAX_SIDE, maxPixels, dataLength, zlibInflater)
             return Loaded(pixels.width, pixels.height, FrameContent(pixels))
         }
-        if (data.size < size) if (location != null) failToRead() else fail("ENODATA", "Expected $size bytes, got ${data.size}")
-        return Loaded(width, height, content(data, width, height, bytesPerPixel))
+        if (dataLength < size) if (location != null) failToRead() else fail("ENODATA", "Expected $size bytes, got $dataLength")
+        return Loaded(width, height, content(data, dataLength, width, height, bytesPerPixel))
     }
 
-    private fun content(data: ByteArray, width: Int, height: Int, bytesPerPixel: Int): ImageContent {
-        if (bytesPerPixel <= 2) return IndexedContent(data, hasAlpha = bytesPerPixel == 2)
-        fun byte(index: Int) = data[index].toInt() and 0xFF
-        val argb = IntArray(width * height)
-        var index = 0
-        for (pixel in argb.indices) {
-            val alpha = if (bytesPerPixel == 4) byte(index + 3) else 0xFF
-            argb[pixel] = (alpha shl 24) or (byte(index) shl 16) or (byte(index + 1) shl 8) or byte(index + 2)
-            index += bytesPerPixel
+    private fun content(data: ByteArray, dataLength: Int, width: Int, height: Int, bytesPerPixel: Int): ImageContent {
+        if (bytesPerPixel <= 2) {
+            val exact = if (data.size == dataLength) data else data.copyOf(dataLength)
+            return IndexedContent(exact, hasAlpha = bytesPerPixel == 2)
         }
-        return FrameContent(Pixels(width, height, argb))
+        val expectedBytes = width * height * 4
+        if (bytesPerPixel == 4) {
+            // Reuse the decoded array directly if it has no huge wasted slack.
+            val rgba = if (data.size <= expectedBytes + 64) data else data.copyOf(expectedBytes)
+            return FrameContent(Pixels(width, height, rgba, isOpaque = false))
+        }
+        val rgba = ByteArray(expectedBytes)
+        var src = 0
+        var dst = 0
+        while (dst < expectedBytes) {
+            rgba[dst] = data[src]
+            rgba[dst + 1] = data[src + 1]
+            rgba[dst + 2] = data[src + 2]
+            rgba[dst + 3] = -1
+            src += 3
+            dst += 4
+        }
+        return FrameContent(Pixels(width, height, rgba, isOpaque = true))
     }
 
     private fun find(command: GraphicsCommand): StoredImage = findOrNull(command) ?: fail("ENOENT", "There is no such image")
 
     private fun findOrNull(command: GraphicsCommand): StoredImage? {
         val id = command.long('i')
+        if (id != 0L) return imagesById[id]
         val number = command.long('I')
+        if (number == 0L) return null
         // Of several with the same number, the newest counts.
-        return images.lastOrNull { if (id != 0L) it.id == id else number != 0L && it.number == number }
+        for (i in images.lastIndex downTo 0) {
+            val image = images[i]
+            if (image.number == number) return image
+        }
+        return null
     }
 
     /** Forgets the oldest images if there isn't enough memory, and first those that aren't shown. */
     private fun makeRoom(newest: StoredImage) {
-        var bytes = images.sumOf { it.bytes }
+        var bytes = 0L
+        for (i in images.indices) bytes += images[i].bytes
         if (bytes <= host.maxImageBytes) return
-        val placed = placements.mapTo(HashSet()) { it.image }
+        val placed = HashSet<StoredImage>(placements.size * 2 + 1)
+        for (i in placements.indices) placed += placements[i].image
         val removed = images.filter { it !== newest }.sortedBy { it in placed }.takeWhile {
             (bytes > host.maxImageBytes).also { isNeeded -> if (isNeeded) bytes -= it.bytes }
         }
@@ -359,13 +436,28 @@ internal class Graphics(private val host: Host) {
         if (width == 0 || height == 0) fail("EINVAL", "That part is outside of the image")
 
         val id = if (image.id != 0L) command.long('p') else 0L
-        val old = if (id != 0L) placements.firstOrNull { it.image === image && it.id == id } else null
+        var oldIndex = -1
+        if (id != 0L) {
+            for (i in placements.indices) {
+                val p = placements[i]
+                if (p.image === image && p.id == id) {
+                    oldIndex = i
+                    break
+                }
+            }
+        }
+        val old = if (oldIndex >= 0) placements[oldIndex] else null
         val parent = if (command.long('P') != 0L) findParent(command) else null
         if (parent != null) {
             if (isVirtual) fail("EINVAL", "A virtual placement can't have a parent")
-            val ancestors = generateSequence(parent) { it.parent }
-            if (old != null && ancestors.any { it === old }) fail("ECYCLE", "The placement would be its own ancestor")
-            if (ancestors.count() >= MAX_ANCESTORS) fail("ETOODEEP", "Too many ancestors")
+            var depth = 0
+            var ancestor: Placement? = parent
+            while (ancestor != null) {
+                if (old != null && ancestor === old) fail("ECYCLE", "The placement would be its own ancestor")
+                depth++
+                if (depth >= MAX_ANCESTORS) fail("ETOODEEP", "Too many ancestors")
+                ancestor = ancestor.parent
+            }
         }
         val placement = Placement(
             image,
@@ -382,29 +474,76 @@ internal class Graphics(private val host: Host) {
             parent,
         )
         if (old != null) {
-            for (child in placements) if (child.parent === old) child.parent = placement
-            placements[placements.indexOf(old)] = placement
+            for (i in placements.indices) {
+                val child = placements[i]
+                if (child.parent === old) child.parent = placement
+            }
+            placements[oldIndex] = placement
         } else {
-            placements += placement
-            if (placements.size > MAX_PLACEMENTS) removePlacements(setOf(placements.first()))
+            // An anonymous opaque placement covering an identical earlier one makes the older frame unreachable.
+            val coveredIndex = if (placement.image.id == 0L && placement.isAnchored && placement.image.isOpaque) {
+                findCoveredAnonymous(placement)
+            } else {
+                -1
+            }
+            if (coveredIndex >= 0) {
+                val replaced = placements[coveredIndex]
+                placements[coveredIndex] = placement
+                removeUnused(listOf(replaced.image))
+            } else {
+                placements += placement
+                if (placements.size > MAX_PLACEMENTS) removePlacements(setOf(placements.first()))
+            }
         }
         return placement.extent(site.size).takeIf { placement.isAnchored && command.long('C') != 1L }
+    }
+
+    private fun findCoveredAnonymous(placement: Placement): Int {
+        for (i in placements.lastIndex downTo 0) {
+            val other = placements[i]
+            if (other.image.id != 0L || !other.isAnchored) continue
+            if (other.line != placement.line || other.column != placement.column) continue
+            if (other.offsetX != placement.offsetX || other.offsetY != placement.offsetY) continue
+            if (other.columns != placement.columns || other.rows != placement.rows) continue
+            if (other.source.width != placement.source.width || other.source.height != placement.source.height) continue
+            if (other.z != placement.z || other.hiddenAbove != 0 || other.hiddenBelow != 0) continue
+            var hasChild = false
+            for (j in placements.indices) {
+                if (placements[j].parent === other) {
+                    hasChild = true
+                    break
+                }
+            }
+            if (!hasChild) return i
+        }
+        return -1
     }
 
     private fun findParent(command: GraphicsCommand): Placement {
         val image = command.long('P')
         val id = command.long('Q')
-        return placements.firstOrNull { it.image.id == image && (id == 0L || it.id == id) }
-            ?: fail("ENOPARENT", "There is no such parent")
+        for (i in placements.indices) {
+            val p = placements[i]
+            if (p.image.id == image && (id == 0L || p.id == id)) return p
+        }
+        fail("ENOPARENT", "There is no such parent")
     }
 
     /** What is in view, from the lowest to the highest. */
     fun visible(topLine: Long, site: Site, lines: List<TerminalLine>, colors: ImageColors): List<ImagePlacement> {
         if (images.isEmpty()) return emptyList()
-        removeForgotten(site)
-        for (image in images) image.isVisible = false
+        if (placements.isNotEmpty()) removeForgotten(site)
+        if (placements.isEmpty()) {
+            for (i in images.indices) {
+                val img = images[i]
+                img.isVisible = false
+                img.clearCompositeCache()
+            }
+            return emptyList()
+        }
+        for (i in images.indices) images[i].isVisible = false
         val size = site.size
-        val found = ArrayList<Pair<StoredImage, ImagePlacement>>()
+        val found = ArrayList<Pair<StoredImage, ImagePlacement>>(placements.size)
         fun add(placement: Placement, row: Long, column: Int, cells: CellRect) {
             if (cells.fromRow >= cells.toRow || cells.fromColumn >= cells.toColumn) return
             val target = placement.target(size)
@@ -418,20 +557,31 @@ internal class Graphics(private val host: Host) {
             found += placement.image to ImagePlacement(placement.image.image(colors), placement.source, moved, cells, z)
         }
 
-        val corners = HashMap<Placement, CellPosition>()
-        if (placements.any { it.isVirtual }) {
-            for ((placement, row, column, cells) in findPlaceholders(lines, size)) {
-                add(placement, row.toLong(), column, cells)
-                val corner = corners[placement]
-                corners[placement] = CellPosition(
-                    minOf(cells.fromRow, corner?.row ?: Int.MAX_VALUE),
-                    minOf(cells.fromColumn, corner?.column ?: Int.MAX_VALUE),
-                )
+        var hasVirtual = false
+        for (i in placements.indices) {
+            if (placements[i].isVirtual) {
+                hasVirtual = true
+                break
             }
         }
-        for (placement in placements) {
+        val corners = if (hasVirtual) {
+            val map = HashMap<Placement, CellPosition>()
+            for (placeholder in findPlaceholders(lines, size)) {
+                add(placeholder.placement, placeholder.row.toLong(), placeholder.column, placeholder.cells)
+                val corner = map[placeholder.placement]
+                map[placeholder.placement] = CellPosition(
+                    minOf(placeholder.cells.fromRow, corner?.row ?: Int.MAX_VALUE),
+                    minOf(placeholder.cells.fromColumn, corner?.column ?: Int.MAX_VALUE),
+                )
+            }
+            map
+        } else {
+            null
+        }
+        for (i in placements.indices) {
+            val placement = placements[i]
             if (placement.isVirtual) continue
-            val (line, column) = position(placement) { corners[it]?.run { topLine + row to this.column } } ?: continue
+            val (line, column) = position(placement) { corners?.get(it)?.run { topLine + row to this.column } } ?: continue
             val row = line - topLine
             val extent = placement.extent(size)
             val from = (row + placement.hiddenAbove).coerceIn(0, size.rows.toLong()).toInt()
@@ -440,34 +590,98 @@ internal class Graphics(private val host: Host) {
             val end = (column.toLong() + extent.columns).coerceIn(0, size.columns.toLong()).toInt()
             add(placement, row, column, CellRect(from, to, start, end))
         }
-        found.sortWith(compareBy({ it.second.z }, { it.first.id }))
-        return found.map { it.second }
+        for (i in images.indices) {
+            val img = images[i]
+            if (!img.isVisible) img.clearCompositeCache()
+        }
+        if (found.size <= 1) return if (found.isEmpty()) emptyList() else listOf(found[0].second)
+        found.sortWith(PLACEMENT_ORDER)
+        return cullOccluded(found, size)
     }
 
+    /** Drops placements completely hidden behind a later opaque placement in the same layer. */
+    private fun cullOccluded(found: List<Pair<StoredImage, ImagePlacement>>, size: TerminalSize): List<ImagePlacement> {
+        val count = found.size
+        val cellW = size.pixelsPerColumn
+        val cellH = size.pixelsPerRow
+        val left = IntArray(count)
+        val top = IntArray(count)
+        val right = IntArray(count)
+        val bottom = IntArray(count)
+        for (i in 0 until count) {
+            val p = found[i].second
+            val t = p.target
+            val c = p.cells
+            left[i] = maxOf(t.x, c.fromColumn * cellW)
+            top[i] = maxOf(t.y, c.fromRow * cellH)
+            right[i] = minOf(t.x + t.width, c.toColumn * cellW)
+            bottom[i] = minOf(t.y + t.height, c.toRow * cellH)
+        }
+        val keep = BooleanArray(count) { true }
+        var kept = count
+        for (i in 0 until count - 1) {
+            if (left[i] >= right[i] || top[i] >= bottom[i]) {
+                keep[i] = false
+                kept--
+                continue
+            }
+            val layer = found[i].second.layer
+            for (j in count - 1 downTo i + 1) {
+                if (!found[j].first.isOpaque) continue
+                if (found[j].second.layer != layer) continue
+                if (left[j] <= left[i] && top[j] <= top[i] && right[j] >= right[i] && bottom[j] >= bottom[i]) {
+                    keep[i] = false
+                    kept--
+                    break
+                }
+            }
+        }
+        val result = ArrayList<ImagePlacement>(kept)
+        for (i in 0 until count) if (keep[i]) result += found[i].second
+        return result
+    }
+
+    private data class PlaceholderKey(val placement: Placement, val firstRow: Int, val firstColumn: Int, val column: Int, val length: Int)
     private data class Placeholder(val placement: Placement, val row: Int, val column: Int, var cells: CellRect)
 
     /** Where programs have written placeholders. Joins the rows of an image if they fit together. */
     private fun findPlaceholders(lines: List<TerminalLine>, size: TerminalSize): List<Placeholder> {
-        val found = LinkedHashMap<List<Any>, Placeholder>()
+        val byImage = HashMap<Long, ArrayList<Placement>>()
+        for (i in placements.indices) {
+            val p = placements[i]
+            if (p.isVirtual) byImage.getOrPut(p.image.id) { ArrayList(2) } += p
+        }
+        val found = HashMap<PlaceholderKey, Placeholder>()
         val all = ArrayList<Placeholder>()
-        for ((row, line) in lines.withIndex()) {
-            for (run in line.placeholders()) {
-                val placement = placements.firstOrNull {
-                    it.isVirtual && it.image.id == run.imageId && (run.placementId == 0L || it.id == run.placementId)
-                } ?: continue
+        for (row in lines.indices) {
+            val runs = lines[row].placeholders()
+            for (r in runs.indices) {
+                val run = runs[r]
+                val candidates = byImage[run.imageId] ?: continue
+                var placement: Placement? = null
+                for (c in candidates.indices) {
+                    val p = candidates[c]
+                    if (run.placementId == 0L || p.id == run.placementId) {
+                        placement = p
+                        break
+                    }
+                }
+                if (placement == null) continue
                 val extent = placement.extent(size)
                 // There may be more of them than the image has cells.
                 val length = minOf(run.length, extent.columns - run.imageColumn)
                 if (length <= 0 || run.imageRow >= extent.rows) continue
                 val firstRow = row - run.imageRow
                 val firstColumn = run.column - run.imageColumn
-                val key = listOf(placement, firstRow, firstColumn, run.column, length)
+                val key = PlaceholderKey(placement, firstRow, firstColumn, run.column, length)
                 val above = found[key]
                 if (above != null && above.cells.toRow == row) {
                     above.cells = above.cells.copy(toRow = row + 1)
                 } else {
                     val cells = CellRect(row, row + 1, run.column, run.column + length)
-                    all += Placeholder(placement, firstRow, firstColumn, cells).also { found[key] = it }
+                    val p = Placeholder(placement, firstRow, firstColumn, cells)
+                    found[key] = p
+                    all += p
                 }
             }
         }
@@ -515,7 +729,7 @@ internal class Graphics(private val host: Host) {
         val y = command.long('y')
         when (what.lowercaseChar()) {
             'a' -> delete(frees, matches = isOnScreen(site))
-            'i' -> deleteImages(images.filter { it.id != 0L && it.id == command.long('i') })
+            'i' -> deleteImages(listOfNotNull(command.long('i').takeIf { it != 0L }?.let(imagesById::get)))
             'n' -> deleteImages(images.filter { it.number != 0L && it.number == command.long('I') }.takeLast(1))
             'r' -> deleteImages(images.filter { it.id != 0L && it.id in x..y })
             'c' -> delete(frees, matches = covers(site.row + 1L, site.column + 1L))
@@ -553,6 +767,7 @@ internal class Graphics(private val host: Host) {
         if (removed.isEmpty()) return
         val all = removed.toHashSet()
         images.removeAll(all)
+        for (image in all) if (image.id != 0L && imagesById[image.id] === image) imagesById.remove(image.id)
         removePlacements(placements.filterTo(HashSet()) { it.image in all })
     }
 
@@ -570,17 +785,27 @@ internal class Graphics(private val host: Host) {
 
     private fun removeUnused(candidates: Collection<StoredImage>) {
         if (candidates.isEmpty()) return
-        val placed = placements.mapTo(HashSet()) { it.image }
+        val placed = HashSet<StoredImage>(placements.size * 2 + 1)
+        for (i in placements.indices) placed += placements[i].image
         val unused = candidates.filterTo(HashSet()) { it !in placed }
+        if (unused.isEmpty()) return
         images.removeAll(unused)
+        for (image in unused) if (image.id != 0L && imagesById[image.id] === image) imagesById.remove(image.id)
     }
 
     /** Removes what has left the history. */
     private fun removeForgotten(site: Site) {
-        val forgotten = placements.filterTo(HashSet()) {
-            it.isAnchored && it.line < site.firstLine && it.line + it.extent(site.size).rows <= site.firstLine
+        var forgotten: HashSet<Placement>? = null
+        val firstLine = site.firstLine
+        val size = site.size
+        for (i in placements.indices) {
+            val p = placements[i]
+            if (p.isAnchored && p.line < firstLine && p.line + p.extent(size).rows <= firstLine) {
+                if (forgotten == null) forgotten = HashSet()
+                forgotten += p
+            }
         }
-        removePlacements(forgotten)
+        if (forgotten != null) removePlacements(forgotten)
     }
 
     /** The program has cleared the screen. */
@@ -590,6 +815,7 @@ internal class Graphics(private val host: Host) {
 
     fun clear() {
         images.clear()
+        imagesById.clear()
         placements.clear()
         upload = null
     }
@@ -607,8 +833,9 @@ internal class Graphics(private val host: Host) {
         val isWhole = top == 0 && bottom == size.rows - 1
         // The history has grown, so that everything keeps its number.
         if (isWhole && after - before == -count.toLong()) return
-        val gone = HashSet<Placement>()
-        for (placement in placements) {
+        var gone: HashSet<Placement>? = null
+        for (i in placements.indices) {
+            val placement = placements[i]
             if (!placement.isAnchored) continue
             val rows = placement.extent(size).rows
             val first = placement.line - before + placement.hiddenAbove
@@ -620,14 +847,18 @@ internal class Graphics(private val host: Host) {
             // The history takes what leaves the top of the screen.
             if (top > 0) placement.hiddenAbove += (top - first - count).coerceAtLeast(0).toInt()
             placement.hiddenBelow += (last + count - bottom).coerceAtLeast(0).toInt()
-            if (placement.hiddenAbove + placement.hiddenBelow >= rows) gone += placement
+            if (placement.hiddenAbove + placement.hiddenBelow >= rows) {
+                if (gone == null) gone = HashSet()
+                gone += placement
+            }
         }
-        removePlacements(gone)
+        if (gone != null) removePlacements(gone)
     }
 
     /** Gives those that are in the text a new place. */
     fun moveAnchors(move: (line: Long, column: Int) -> Pair<Long, Int>) {
-        for (placement in placements) {
+        for (i in placements.indices) {
+            val placement = placements[i]
             if (!placement.isAnchored) continue
             val (line, column) = move(placement.line, placement.column)
             placement.line = line
@@ -656,8 +887,7 @@ internal class Graphics(private val host: Host) {
                 ?.let { image.frames.getOrNull(it - 1) ?: fail("EINVAL", "There is no such frame") }?.content
             // Those need a lot of work to show if they aren't shown in order.
             val shortBase = if (base != null && base.depth >= MAX_DEPTH) FrameContent(image.render(base)) else base
-            val rgba = command.long('Y').toInt()
-            val background = (rgba ushr 8) or (rgba shl 24)
+            val background = command.long('Y').toInt()
             val content = FrameContent(pixels, x, y, shortBase, background, overwrites)
             image.frames += StoredImage.Frame(content, if (gap == 0) DEFAULT_GAP else gap.coerceAtLeast(0))
         }
@@ -670,7 +900,7 @@ internal class Graphics(private val host: Host) {
         }
     }
 
-    private fun Pixels.copy() = Pixels(width, height, argb.copyOf())
+    private fun Pixels.copy() = Pixels(width, height, rgba.copyOf(width * height * 4))
 
     private fun compose(command: GraphicsCommand, image: StoredImage) {
         if (image.isIndexed) fail("EINVAL", "Images with indexed colours can't be composed")
@@ -760,11 +990,10 @@ internal class Graphics(private val host: Host) {
 
         /** Programs tend to count from 1. These still fit the colour of a placeholder. */
         const val FIRST_OWN_ID = 0x800000L
+        val EMPTY_BYTES = ByteArray(0)
         val FORMATS = listOf(8L, 16L, 24L, 32L, 100L)
         val BASE64 = Base64.Default.withPadding(Base64.PaddingOption.PRESENT_OPTIONAL)
-
-        /** Only the first part of an image has these. */
-        const val CONTENT_KEYS = "fstvo"
+        val PLACEMENT_ORDER = compareBy<Pair<StoredImage, ImagePlacement>>({ it.second.z }, { it.first.id })
 
         const val TRANSMISSION_KEYS = "tofsvSON"
         const val PLACEMENT_KEYS = "pxywhXYcrCUzPQHV"

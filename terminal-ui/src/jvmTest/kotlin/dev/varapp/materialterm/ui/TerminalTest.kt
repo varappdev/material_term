@@ -10,6 +10,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.ClipboardManager
@@ -36,6 +38,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import dev.varapp.materialterm.core.TerminalConnection
 import dev.varapp.materialterm.core.TerminalFrame
+import dev.varapp.materialterm.core.TerminalImage
 import dev.varapp.materialterm.core.TerminalPalette
 import dev.varapp.materialterm.core.TerminalSession
 import dev.varapp.materialterm.core.TerminalSize
@@ -48,6 +51,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorSpace
+import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.ImageInfo
 
 private class FakeConnection : TerminalConnection {
     val output = Channel<String>(Channel.UNLIMITED)
@@ -112,7 +120,11 @@ class TerminalTest {
         }
     }
 
-    private fun terminalTest(backgroundOpacity: Float = 1f, block: Scope.() -> Unit) = runComposeUiTest {
+    private fun terminalTest(
+        backgroundOpacity: Float = 1f,
+        imageBitmap: (TerminalImage) -> ImageBitmap = ::defaultImageBitmap,
+        block: Scope.() -> Unit,
+    ) = runComposeUiTest {
         val scope = CoroutineScope(Dispatchers.Default)
         val session = TerminalSession(scope, { connection })
         setContent {
@@ -124,6 +136,7 @@ class TerminalTest {
                         backgroundOpacity = backgroundOpacity,
                         primarySelection = primarySelection,
                         onOpenLink = { opened += it },
+                        imageBitmap = imageBitmap,
                     )
                 }
             }
@@ -325,6 +338,38 @@ class TerminalTest {
         // Half white, in the order of the channels that BMP has, and with an alpha that isn't multiplied yet.
         val background = color(palette.background)
         assertTrue(abs(at(9).red - (1 + background.red) / 2) < 0.02f && abs(at(9).blue - (1 + background.blue) / 2) < 0.02f, "${at(9)}")
+    }
+
+    @Test
+    fun paintsImagesWithDirectBitmapFactory() = terminalTest(
+        imageBitmap = { image ->
+            val bytes = ByteArray(image.width * image.height * 4)
+            image.copyRgbaTo(bytes)
+            val info = ImageInfo(image.width, image.height, ColorType.RGBA_8888, ColorAlphaType.UNPREMUL, ColorSpace.sRGB)
+            Bitmap().apply {
+                installPixels(info, bytes, image.width * 4)
+                setImmutable()
+            }.asComposeImageBitmap()
+        },
+    ) {
+        val opaque = Base64.encode(byteArrayOf(-1, 0, 0, -1))
+        val blue = Base64.encode(byteArrayOf(0, 0, -1, -1))
+        val halfWhite = Base64.encode(byteArrayOf(-1, -1, -1, 128.toByte()))
+        show(
+            "\u001B[?25l\u001B_Ga=T,s=1,v=1,c=1,r=1;$opaque\u001B\\" +
+                "\u001B_Ga=T,s=1,v=1,c=1,r=1;$blue\u001B\\" +
+                "\u001B_Ga=T,s=1,v=1,c=1,r=1;$halfWhite\u001B\\\r\nend",
+            "end",
+        )
+        var pixels = terminal.captureToImage().toPixelMap()
+        fun at(column: Int) = pixels[((column + 0.5f) * cellWidth).toInt(), (cellHeight / 2).toInt()]
+        waitUntil {
+            pixels = terminal.captureToImage().toPixelMap()
+            at(0) == Color.Red
+        }
+        assertEquals(Color.Blue, at(1))
+        val background = Color(0xFF000000.toInt() or TerminalPalette.Dark.background)
+        assertTrue(abs(at(2).red - (1 + background.red) / 2) < 0.02f && abs(at(2).blue - (1 + background.blue) / 2) < 0.02f, "${at(2)}")
     }
 
     @Test

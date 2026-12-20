@@ -1,53 +1,126 @@
 package dev.varapp.materialterm.core
 
 /** The keys of a command of the graphics protocol, and where the data after them starts. */
-internal class GraphicsCommand private constructor(private val values: LongArray, private val given: BooleanArray, val dataStart: Int) {
+internal class GraphicsCommand private constructor(
+    private val values: LongArray,
+    var givenMask: Long,
+    var dataStart: Int,
+) {
+    constructor() : this(LongArray(52), 0L, 0)
+
     /** 0 if it is missing. Can be as large as an unsigned number of 32 bits. */
-    fun long(key: Char): Long = values[key.code]
-    fun int(key: Char): Int = values[key.code].coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-    fun char(key: Char, default: Char): Char = if (has(key)) values[key.code].toInt().toChar() else default
-    fun has(key: Char): Boolean = given[key.code]
+    fun long(key: Char): Long {
+        val idx = keyIndex(key)
+        return if ((givenMask and (1L shl idx)) != 0L) values[idx] else 0L
+    }
+
+    fun int(key: Char): Int = long(key).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+    fun char(key: Char, default: Char): Char {
+        val idx = keyIndex(key)
+        return if ((givenMask and (1L shl idx)) != 0L) values[idx].toInt().toChar() else default
+    }
+
+    fun has(key: Char): Boolean = (givenMask and (1L shl keyIndex(key))) != 0L
+
+    fun hasAny(mask: Long): Boolean = (givenMask and mask) != 0L
+
+    /** Snapshot for storing the initial command of a multi-chunk upload while reusing the parser's instance. */
+    fun copy(): GraphicsCommand = GraphicsCommand(values.copyOf(), givenMask, dataStart)
 
     /** All keys with a value that isn't the default. */
-    val keys: List<Char> get() = given.indices.filter { given[it] && values[it] != 0L }.map { it.toChar() }
+    val keys: List<Char>
+        get() {
+            val result = ArrayList<Char>()
+            var bits = givenMask
+            while (bits != 0L) {
+                val idx = bits.countTrailingZeroBits()
+                bits = bits and (bits - 1L)
+                if (values[idx] != 0L) result += indexToChar(idx)
+            }
+            return result
+        }
 
     /** The key and its value as the program wrote them. */
-    fun text(key: Char) = "$key=" + if (key in LETTERS) values[key.code].toInt().toChar() else values[key.code]
+    fun text(key: Char): String {
+        val value = long(key)
+        return "$key=" + if ((LETTER_MASK and (1L shl keyIndex(key))) != 0L) value.toInt().toChar() else value
+    }
+
+    /** Parses `key=value,key=value;data` into this instance. Returns false if malformed. */
+    fun parseInto(bytes: ByteArray, start: Int, end: Int): Boolean {
+        // Fast path for continuation chunks: `m=1;` or `m=0;`.
+        if (start + 4 <= end && bytes[start] == 'm'.code.toByte() && bytes[start + 1] == '='.code.toByte() &&
+            bytes[start + 3] == ';'.code.toByte()
+        ) {
+            val digit = bytes[start + 2].toInt() - '0'.code
+            if (digit == 0 || digit == 1) {
+                val idx = 'm'.code - 'a'.code
+                values[idx] = digit.toLong()
+                givenMask = 1L shl idx
+                dataStart = start + 4
+                return true
+            }
+        }
+        var mask = 0L
+        var index = start
+        while (index < end && bytes[index] != ';'.code.toByte()) {
+            if (bytes[index] == ','.code.toByte()) {
+                index++
+                continue
+            }
+            val keyByte = bytes[index].toInt()
+            val idx = when {
+                keyByte in 'a'.code..'z'.code -> keyByte - 'a'.code
+                keyByte in 'A'.code..'Z'.code -> keyByte - 'A'.code + 26
+                else -> return false
+            }
+            if (index + 2 >= end || bytes[index + 1] != '='.code.toByte()) return false
+            index += 2
+            val valueStart = index
+            while (index < end && bytes[index] != ','.code.toByte() && bytes[index] != ';'.code.toByte()) index++
+            val bit = 1L shl idx
+            val value = if ((LETTER_MASK and bit) != 0L) {
+                if (index - valueStart != 1 || bytes[valueStart] <= 0) return false
+                bytes[valueStart].toLong()
+            } else {
+                val number = parseLong(bytes, valueStart, index) ?: return false
+                if ((SIGNED_MASK and bit) != 0L) {
+                    if (number < Int.MIN_VALUE.toLong() || number > Int.MAX_VALUE.toLong()) return false
+                } else {
+                    if (number < 0L || number > 0xFFFFFFFFL) return false
+                }
+                number
+            }
+            values[idx] = value
+            mask = mask or bit
+        }
+        givenMask = mask
+        dataStart = minOf(index + 1, end)
+        return true
+    }
 
     companion object {
-        /** The keys whose value is a letter. */
-        private const val LETTERS = "adeot"
-        private const val SIGNED = "zHV"
+        private const val LETTER_MASK = (1L shl ('a'.code - 'a'.code)) or
+            (1L shl ('d'.code - 'a'.code)) or
+            (1L shl ('e'.code - 'a'.code)) or
+            (1L shl ('o'.code - 'a'.code)) or
+            (1L shl ('t'.code - 'a'.code))
 
-        /** Reads `key=value,key=value;data`. Null if it is malformed. */
-        fun parse(bytes: ByteArray, start: Int, end: Int): GraphicsCommand? {
-            val values = LongArray(128)
-            val given = BooleanArray(128)
-            var index = start
-            while (index < end && bytes[index] != ';'.code.toByte()) {
-                if (bytes[index] == ','.code.toByte()) {
-                    index++
-                    continue
-                }
-                val key = bytes[index].toInt().toChar()
-                if (key !in 'a'..'z' && key !in 'A'..'Z' || index + 2 >= end || bytes[index + 1] != '='.code.toByte()) return null
-                index += 2
-                val valueStart = index
-                while (index < end && bytes[index] != ','.code.toByte() && bytes[index] != ';'.code.toByte()) index++
-                val value = if (key in LETTERS) {
-                    if (index - valueStart != 1 || bytes[valueStart] <= 0) return null
-                    bytes[valueStart].toLong()
-                } else {
-                    val number = parseLong(bytes, valueStart, index) ?: return null
-                    val range = if (key in SIGNED) Int.MIN_VALUE.toLong()..Int.MAX_VALUE else 0L..0xFFFFFFFF
-                    if (number !in range) return null
-                    number
-                }
-                values[key.code] = value
-                given[key.code] = true
-            }
-            return GraphicsCommand(values, given, minOf(index + 1, end))
-        }
+        private const val SIGNED_MASK = (1L shl ('z'.code - 'a'.code)) or
+            (1L shl ('H'.code - 'A'.code + 26)) or
+            (1L shl ('V'.code - 'A'.code + 26))
+
+        /** Bitmask for keys that only appear on the first chunk of an image (`fstvo`). */
+        const val CONTENT_MASK = (1L shl ('f'.code - 'a'.code)) or
+            (1L shl ('s'.code - 'a'.code)) or
+            (1L shl ('t'.code - 'a'.code)) or
+            (1L shl ('v'.code - 'a'.code)) or
+            (1L shl ('o'.code - 'a'.code))
+
+        private fun keyIndex(key: Char): Int = if (key >= 'a') key.code - 'a'.code else key.code - 'A'.code + 26
+
+        private fun indexToChar(idx: Int): Char = if (idx < 26) ('a'.code + idx).toChar() else ('A'.code + idx - 26).toChar()
 
         private fun parseLong(bytes: ByteArray, start: Int, end: Int): Long? {
             if (start >= end) return null

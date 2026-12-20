@@ -4,11 +4,22 @@ package dev.varapp.materialterm.core
  * A picture that a program shows. It never changes, so whoever draws it can cache by identity: as long as the program
  * doesn't replace the picture, it is the same object in the next [TerminalFrame].
  */
-class TerminalImage internal constructor(val width: Int, val height: Int, internal val argb: IntArray) {
-    internal constructor(pixels: Pixels) : this(pixels.width, pixels.height, pixels.argb)
+class TerminalImage internal constructor(val width: Int, val height: Int, internal val rgba: ByteArray) {
+    internal constructor(pixels: Pixels) : this(pixels.width, pixels.height, pixels.rgba)
 
     /** The colour as 0xAARRGGBB in sRGB, not multiplied by its alpha. */
-    fun argbAt(x: Int, y: Int): Int = argb[y * width + x]
+    fun argbAt(x: Int, y: Int): Int {
+        val offset = (y * width + x) * 4
+        return ((rgba[offset + 3].toInt() and 0xFF) shl 24) or
+            ((rgba[offset].toInt() and 0xFF) shl 16) or
+            ((rgba[offset + 1].toInt() and 0xFF) shl 8) or
+            (rgba[offset + 2].toInt() and 0xFF)
+    }
+
+    /** Copies all pixels as unpremultiplied RGBA bytes (4 per pixel, row by row) into [destination] starting at [offset]. */
+    fun copyRgbaTo(destination: ByteArray, offset: Int = 0) {
+        rgba.copyInto(destination, offset, 0, width * height * 4)
+    }
 }
 
 /** A rectangle in pixels. */

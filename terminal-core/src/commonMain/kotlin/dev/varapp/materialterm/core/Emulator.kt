@@ -29,6 +29,10 @@ internal class Emulator(
 
         /** See [TerminalConnection.readImage]. */
         fun readImage(location: ImageLocation, name: String, offset: Long, maxLength: Int): ByteArray? = null
+
+        /** Optional native zlib decoder. */
+        fun inflateZlib(data: ByteArray, offset: Int, length: Int, limit: Int, expected: Int): ByteArray =
+            inflate(data, limit, expected, length, offset)
     }
 
     private class SavedCursor(
@@ -48,6 +52,9 @@ internal class Emulator(
         override fun reply(text: String) = listener.reply(text)
         override fun readImage(location: ImageLocation, name: String, offset: Long, maxLength: Int) =
             listener.readImage(location, name, offset, maxLength)
+
+        override fun inflateZlib(data: ByteArray, offset: Int, length: Int, limit: Int, expected: Int) =
+            listener.inflateZlib(data, offset, length, limit, expected)
     }
     private val mainScreen = Screen(size, maxHistory, Graphics(graphicsHost))
     private val alternateScreen = Screen(size, 0, Graphics(graphicsHost))
@@ -239,9 +246,9 @@ internal class Emulator(
 
     private fun site() = Graphics.Site(screen.screenLine, screen.firstLine, row, column, size)
 
-    override fun apc(bytes: ByteArray, length: Int) {
-        if (length == 0 || bytes[0] != 'G'.code.toByte()) return
-        val extent = screen.graphics.execute(bytes, 1, length, site()) ?: return
+    override fun apc(bytes: ByteArray, start: Int, end: Int) {
+        if (end <= start || bytes[start] != 'G'.code.toByte()) return
+        val extent = screen.graphics.execute(bytes, start + 1, end, site()) ?: return
         // To the last row of the image, right behind it.
         repeat(extent.rows - 1) { index() }
         column += extent.columns
@@ -251,6 +258,9 @@ internal class Emulator(
         }
         wrapPending = false
     }
+
+    /** True while receiving a multi-chunk image transfer. */
+    val isUploading: Boolean get() = screen.graphics.isUploading
 
     /** Goes on with animations. Returns whether that changed anything. */
     fun animate(): Boolean = screen.graphics.animate()

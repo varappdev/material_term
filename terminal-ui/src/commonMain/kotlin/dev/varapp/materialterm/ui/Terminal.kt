@@ -31,6 +31,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.varapp.materialterm.core.PointerShape
+import dev.varapp.materialterm.core.TerminalImage
 import dev.varapp.materialterm.core.TerminalPalette
 import dev.varapp.materialterm.core.TerminalSelection
 import dev.varapp.materialterm.core.TerminalSession
@@ -86,10 +88,11 @@ fun Terminal(
     focusRequester: FocusRequester = remember { FocusRequester() },
     primarySelection: PrimarySelection? = null,
     onOpenLink: (String) -> Unit = LocalUriHandler.current::openUri,
+    imageBitmap: (TerminalImage) -> ImageBitmap = ::defaultImageBitmap,
 ) {
     val frame = remember(session) { mutableStateOf(session.frames.value) }
-    val images = remember(session) { ImageBitmaps() }
-    LaunchedEffect(session) {
+    val images = remember(session, imageBitmap) { ImageBitmaps(imageBitmap) }
+    LaunchedEffect(session, images) {
         session.frames.collect { latest ->
             if (latest.images.isNotEmpty() || !images.isEmpty) images.load(latest.images)
             // Waits for the display, so that the session makes as many frames as it can show.

@@ -9,8 +9,13 @@ import dev.varapp.materialterm.core.TerminalSize
 import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 /** Runs a program on this computer in a pseudo-terminal. */
@@ -67,6 +72,21 @@ private class PtyConnection(private val process: PtyProcess) : TerminalConnectio
     private val output = process.inputStream
     private val input = process.outputStream
 
+    // Coalesces small kernel PTY reads on a dedicated thread so bursts don't pay a coroutine switch per 4 KiB.
+    private val lock = ReentrantLock()
+    private val hasSpace = lock.newCondition()
+    private val staging = ByteArray(STAGING_SIZE)
+    private var stagedStart = 0
+    private var stagedEnd = 0
+    private var eof = false
+    private var failure: Throwable? = null
+    private var waiter: CancellableContinuation<Unit>? = null
+
+    private val readerThread = Thread(::readLoop, "pty-reader").apply {
+        isDaemon = true
+        start()
+    }
+
     init {
         // Programs in the background keep the pseudo-terminal open after the shell has ended. Don't wait for
         // them, only for what the shell has written last.
@@ -74,12 +94,106 @@ private class PtyConnection(private val process: PtyProcess) : TerminalConnectio
         process.onExit().thenRunAsync(::close, later)
     }
 
-    override suspend fun read(buffer: ByteArray): Int = withContext(Dispatchers.IO) {
-        try {
-            output.read(buffer)
-        } catch (e: IOException) {
-            // That is how Linux reports the end of a pseudo-terminal.
-            if (process.waitFor(1, TimeUnit.SECONDS)) -1 else throw e
+    private fun readLoop() {
+        val chunk = ByteArray(READ_SIZE)
+        while (true) {
+            val n = try {
+                output.read(chunk)
+            } catch (e: IOException) {
+                val ended = try {
+                    // That is how Linux reports the end of a pseudo-terminal.
+                    process.waitFor(1, TimeUnit.SECONDS)
+                } catch (_: InterruptedException) {
+                    true
+                }
+                val wake = lock.withLock {
+                    if (ended) eof = true else failure = e
+                    waiter.also { waiter = null }
+                }
+                wake?.resume(Unit)
+                return
+            }
+            if (n < 0) {
+                val wake = lock.withLock {
+                    eof = true
+                    waiter.also { waiter = null }
+                }
+                wake?.resume(Unit)
+                return
+            }
+            if (n == 0) continue
+            var offset = 0
+            while (offset < n) {
+                val wake = lock.withLock {
+                    while (stagedEnd - stagedStart == staging.size && !eof) {
+                        try {
+                            hasSpace.await()
+                        } catch (_: InterruptedException) {
+                            return
+                        }
+                    }
+                    if (eof) return
+                    if (stagedEnd == staging.size) {
+                        val remaining = stagedEnd - stagedStart
+                        if (remaining > 0) staging.copyInto(staging, 0, stagedStart, stagedEnd)
+                        stagedStart = 0
+                        stagedEnd = remaining
+                    }
+                    val take = minOf(staging.size - stagedEnd, n - offset)
+                    chunk.copyInto(staging, stagedEnd, offset, offset + take)
+                    stagedEnd += take
+                    offset += take
+                    waiter.also { waiter = null }
+                }
+                wake?.resume(Unit)
+            }
+        }
+    }
+
+    override suspend fun read(buffer: ByteArray): Int {
+        while (true) {
+            var ready = 0
+            var error: Throwable? = null
+            var isEof = false
+            lock.withLock {
+                val available = stagedEnd - stagedStart
+                if (available > 0) {
+                    ready = minOf(available, buffer.size)
+                    staging.copyInto(buffer, 0, stagedStart, stagedStart + ready)
+                    stagedStart += ready
+                    if (stagedStart == stagedEnd) {
+                        stagedStart = 0
+                        stagedEnd = 0
+                    }
+                    hasSpace.signalAll()
+                } else if (failure != null) {
+                    error = failure
+                } else if (eof) {
+                    isEof = true
+                }
+            }
+            if (ready > 0) return ready
+            if (error != null) throw error
+            if (isEof) return -1
+            suspendCancellableCoroutine<Unit> { cont ->
+                val resumeNow = lock.withLock {
+                    if (stagedEnd > stagedStart || eof || failure != null) {
+                        true
+                    } else {
+                        waiter = cont
+                        false
+                    }
+                }
+                if (resumeNow) {
+                    cont.resume(Unit)
+                } else {
+                    cont.invokeOnCancellation {
+                        lock.withLock {
+                            if (waiter === cont) waiter = null
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -96,6 +210,12 @@ private class PtyConnection(private val process: PtyProcess) : TerminalConnectio
         ImageFiles.read(location, name, offset, maxLength)
 
     override fun close() {
+        val wake = lock.withLock {
+            eof = true
+            hasSpace.signalAll()
+            waiter.also { waiter = null }
+        }
+        wake?.resume(Unit)
         process.destroy()
         // Ends a read that is still waiting.
         for (stream in listOf(output, input)) {
@@ -105,5 +225,11 @@ private class PtyConnection(private val process: PtyProcess) : TerminalConnectio
                 // The other end was faster.
             }
         }
+        readerThread.interrupt()
+    }
+
+    private companion object {
+        const val READ_SIZE = 64 * 1024
+        const val STAGING_SIZE = 256 * 1024
     }
 }
