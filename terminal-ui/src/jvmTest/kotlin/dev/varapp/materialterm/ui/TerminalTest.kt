@@ -49,6 +49,7 @@ import kotlin.io.encoding.Base64
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -334,6 +335,24 @@ class TerminalTest {
             assertEquals(color(palette.background), pixels[x, (cellHeight * 2.75f).toInt()], "half block at $x")
         }
         assertEquals(color(palette.background), pixels[399, 199])
+    }
+
+    @Test
+    fun paintsSeparatorsAsHighAsTheRow() = terminalTest {
+        show("\u001B[?25l\u001B[31m\uE0B0\uE0B4\uE0B6\u001B[41m \u001B[m", "\uE0B0\uE0B4\uE0B6 ")
+        val pixels = terminal.captureToImage().toPixelMap()
+        val red = Color(0xFF000000.toInt() or TerminalPalette.Dark.indexed[1])
+        val background = Color(0xFF000000.toInt() or TerminalPalette.Dark.background)
+        val edges = listOf(0, (cellWidth + 0.5f).toInt(), (3 * cellWidth - 0.5f).toInt())
+        // Where the background of a cell ends.
+        val bottom = (0 until 2 * cellHeight.toInt()).last { pixels[(3.5f * cellWidth).toInt(), it] == red }
+        // Where each touches the cell before or after it, it does from the top of the row to the bottom.
+        for (x in edges) {
+            for (y in 1 until bottom) assertTrue(abs(pixels[x, y].green - red.green) < 0.05f, "at $x, $y")
+            // Only a part of the pixels at the corners, which are points.
+            for (y in listOf(0, bottom)) assertNotEquals(background, pixels[x, y], "at $x, $y")
+        }
+        assertEquals(red, pixels[(cellWidth - 2.5f).toInt(), (bottom + 1) / 2], "tip of the triangle")
     }
 
     @Test

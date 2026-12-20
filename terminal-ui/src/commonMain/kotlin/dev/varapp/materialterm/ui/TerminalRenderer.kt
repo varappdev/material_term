@@ -47,6 +47,8 @@ internal class TerminalRenderer(
         val text: List<TextSegment>,
         val glyphs: List<GlyphAtlas.Layer>,
         val blocks: Vertices?,
+        /** The columns of separators, each followed by its colour. */
+        val separators: IntArray?,
         val hasLines: Boolean,
     )
 
@@ -124,6 +126,7 @@ internal class TerminalRenderer(
             for (index in text.indices) drawSegment(text[index], y)
             with(glyphAtlas) { draw(glyphs, y) }
             drawMesh(prepared.blocks, y)
+            prepared.separators?.let { drawSeparators(line, it, y) }
             if (prepared.hasLines) drawLines(line, y, colors)
         }
         val previous = rows
@@ -171,6 +174,18 @@ internal class TerminalRenderer(
         }
     }
 
+    private fun DrawScope.drawSeparators(line: TerminalLine, cells: IntArray, y: Float) {
+        for (index in cells.indices step 2) {
+            val column = cells[index]
+            drawSeparator(line, column, y, Color(cells[index + 1]))
+        }
+    }
+
+    private fun DrawScope.drawSeparator(line: TerminalLine, column: Int, y: Float, color: Color) {
+        val isNextFree = column + 1 < columns && line.textAt(column + 1).isBlank()
+        with(separators) { draw(line.codePointAt(column), column * metrics.width, y, isNextFree, color) }
+    }
+
     private fun DrawScope.drawCells(from: Int, to: Int, y: Float, color: Color) =
         drawRect(color, Offset(from * metrics.width, y), Size((to - from) * metrics.width, metrics.height))
 
@@ -188,6 +203,7 @@ internal class TerminalRenderer(
         val cellWidth = metrics.width
         val cellHeight = metrics.height
         var hasBlocks = false
+        var separatorCount = 0
         var hasText = false
         var hasLines = false
         var styleChanges = 0
@@ -204,6 +220,8 @@ internal class TerminalRenderer(
                 val codePoint = line.codePointAt(column)
                 if (codePoint in BLOCK_ELEMENTS) {
                     hasBlocks = true
+                } else if (codePoint in separators) {
+                    separatorCount++
                 } else if (codePoint > 0 && codePoint != ' '.code && codePoint != IMAGE_PLACEHOLDER) {
                     hasText = true
                 }
@@ -223,9 +241,23 @@ internal class TerminalRenderer(
         } else {
             null
         }
-        if (!hasText) return Row(backgrounds, emptyList(), emptyList(), blocks, hasLines)
+        val separatorCells = if (separatorCount > 0) {
+            val cells = IntArray(separatorCount * 2)
+            var index = 0
+            for (column in 0 until length) {
+                val style = line.styleAt(column)
+                if (line.codePointAt(column) in separators && !style.hidden) {
+                    cells[index++] = column
+                    cells[index++] = colors.foregroundArgb(style)
+                }
+            }
+            cells
+        } else {
+            null
+        }
+        if (!hasText) return Row(backgrounds, emptyList(), emptyList(), blocks, separatorCells, hasLines)
         val segments = layOut(line, colors, useAtlas = styleChanges >= ATLAS_STYLE_CHANGES)
-        return Row(backgrounds, segments, glyphAtlas.build(), blocks, hasLines)
+        return Row(backgrounds, segments, glyphAtlas.build(), blocks, separatorCells, hasLines)
     }
 
     /** The text of the line with the character under the cursor on its own, or null if it is anyway. */
@@ -284,7 +316,9 @@ internal class TerminalRenderer(
                 continue
             }
             val style = line.styleAt(column)
-            if (codePoint <= 0 || codePoint == ' '.code || style.hidden || codePoint in BLOCK_ELEMENTS || codePoint == IMAGE_PLACEHOLDER) {
+            if (codePoint <= 0 || codePoint == ' '.code || style.hidden || codePoint in BLOCK_ELEMENTS ||
+                codePoint in separators || codePoint == IMAGE_PLACEHOLDER
+            ) {
                 if (text.isNotEmpty()) {
                     // Keep the active span open across spaces so words of the same style stay in one shaped run.
                     text.append(' ')
@@ -444,6 +478,7 @@ internal class TerminalRenderer(
     }
 
     private val strokeWidth = (metrics.height / 16f).coerceAtLeast(1f)
+    private val separators = Separators(measurer, metrics, strokeWidth)
 
     private fun DrawScope.drawUnderline(underline: UnderlineStyle, from: Float, to: Float, y: Float, color: Color) {
         val line = (y + metrics.baseline + 2 * strokeWidth).coerceAtMost(y + metrics.height - strokeWidth / 2)
@@ -534,9 +569,13 @@ internal class TerminalRenderer(
                 drawRect(colors.cursor, topLeft, size)
                 val character = line.textAt(column)
                 val style = line.styleAt(column)
-                if (character.isNotBlank() && !style.hidden && line.codePointAt(column) != IMAGE_PLACEHOLDER) {
-                    val segment = layOutCharacter(line, column, style, colors.defaultBackground)
-                    drawSegment(segment, topLeft.y)
+                val codePoint = line.codePointAt(column)
+                if (character.isNotBlank() && !style.hidden && codePoint != IMAGE_PLACEHOLDER) {
+                    if (codePoint in separators) {
+                        drawSeparator(line, column, topLeft.y, colors.defaultBackground)
+                    } else {
+                        drawSegment(layOutCharacter(line, column, style, colors.defaultBackground), topLeft.y)
+                    }
                 }
             }
         }

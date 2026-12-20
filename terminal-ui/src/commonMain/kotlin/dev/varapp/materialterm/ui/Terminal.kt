@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -73,7 +74,8 @@ interface PrimarySelection {
 /**
  * Shows [session], and sends what the user does to it. The size of the terminal follows the size of this.
  *
- * The colours come from the palette of the session. [fontFamily] should be monospaced. [onOpenLink] gets the
+ * The colours come from the palette of the session. [fontFamily] should be monospaced. [platformStyle] is how the
+ * platform draws the text, such as its hinting. [onOpenLink] gets the
  * address when the user clicks a link while holding Ctrl. It starts with `http:`, `https:`, `mailto:` or `file:`.
  * [primarySelection] is for systems that have one. [backgroundOpacity], from 0 to 1, lets what is behind this show
  * through. Text stays opaque, and so do backgrounds that programs choose. [backgroundColor] gets the default
@@ -86,6 +88,7 @@ fun Terminal(
     modifier: Modifier = Modifier,
     fontFamily: FontFamily = FontFamily.Monospace,
     fontSize: TextUnit = 14.sp,
+    platformStyle: PlatformTextStyle? = null,
     backgroundOpacity: Float = 1f,
     backgroundColor: (Color) -> Color = { it },
     focusRequester: FocusRequester = remember { FocusRequester() },
@@ -105,8 +108,8 @@ fun Terminal(
     }
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer(cacheSize = 512)
-    val metrics = remember(measurer, density, fontFamily, fontSize) {
-        CellMetrics(measurer, TextStyle(fontFamily = fontFamily, fontSize = fontSize), density)
+    val metrics = remember(measurer, density, fontFamily, fontSize, platformStyle) {
+        CellMetrics(measurer, TextStyle(fontFamily = fontFamily, fontSize = fontSize, platformStyle = platformStyle), density)
     }
     val renderer = remember(measurer, metrics, images) { TerminalRenderer(measurer, metrics, images) }
 
