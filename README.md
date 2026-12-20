@@ -13,7 +13,9 @@ two small modules know that.
 ## Running
 
 Needs JDK 17 or later. It runs on Wayland on Linux if it can, and `SDL_VIDEO_DRIVER=x11` makes it use X11. The
-window has the class `material-term`. The bell needs `pw-play` or `paplay`, and the sounds of freedesktop.org.
+window has the class `material-term`. The bell needs `pw-play` or `paplay`, and the sounds of freedesktop.org. It
+also marks the window as wanting attention while another one has the focus, even with the sound turned off, and
+our title bar shows 🔔 until it gets the focus.
 
 It doesn't use GTK. It draws its own title bar on desktops that leave that to the windows, such as GNOME.
 `MATERIAL_TERM_TITLE_BAR=1` always shows it, and `0` never does.

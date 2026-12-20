@@ -118,7 +118,12 @@ private fun WindowScope.App(command: List<String>) {
 
     LaunchedEffect(sessionTitle) { title = sessionTitle.ifEmpty { DEFAULT_TITLE } }
     LaunchedEffect(state) { if (state == SessionState.Closed(null)) close() }
-    LaunchedEffect(session) { session.bells.collect { if (store.settings.bell) withContext(Dispatchers.IO) { ringBell() } } }
+    LaunchedEffect(session) {
+        session.bells.collect {
+            requestAttention()
+            if (store.settings.bell) withContext(Dispatchers.IO) { ringBell() }
+        }
+    }
 
     val isDark = when (settings.theme) {
         Theme.System -> isDark

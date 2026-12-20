@@ -46,7 +46,12 @@ internal fun WindowScope.TitleBar(onOpenSettings: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).fillMaxHeight().movesWindow().padding(horizontal = 16.dp), Alignment.CenterStart) {
-                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (wantsAttention) "🔔 $title" else title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             TitleBarButton(stringResource(Res.string.settings), Icons.Settings, onOpenSettings)
             TitleBarButton(stringResource(Res.string.minimise), Icons.Minimise, ::minimise)

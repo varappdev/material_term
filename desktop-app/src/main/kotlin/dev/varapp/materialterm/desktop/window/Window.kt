@@ -62,6 +62,12 @@ internal interface WindowScope {
     fun toggleMaximised()
     fun close()
 
+    /** Marks the window as wanting the user, in the taskbar for example, unless it has the focus. */
+    fun requestAttention()
+
+    /** Since [requestAttention], until the window gets the focus. */
+    val wantsAttention: Boolean
+
     /** Makes this the place to move the window by. The right mouse button opens the menu of the desktop there. */
     fun Modifier.movesWindow(): Modifier
 }
@@ -138,6 +144,8 @@ private class Window(
         }
     override var isMaximised by mutableStateOf(false)
         private set
+    override var wantsAttention by mutableStateOf(false)
+        private set
     private var moveArea = Rect.Zero
     private val hitTest = if (needsTitleBar) SDL_HitTest.create { _, point, _ -> hitTest(point) } else null
 
@@ -170,6 +178,12 @@ private class Window(
 
     override fun close() {
         isClosed = true
+    }
+
+    override fun requestAttention() {
+        if (SDL_GetWindowFlags(surface.window) and SDL_WINDOW_INPUT_FOCUS != 0L) return
+        wantsAttention = true
+        SDL_FlashWindow(surface.window, SDL_FLASH_UNTIL_FOCUSED)
     }
 
     override fun Modifier.movesWindow() = this
@@ -268,7 +282,10 @@ private class Window(
             }
             SDL_EVENT_WINDOW_MAXIMIZED -> isMaximised = true
             SDL_EVENT_WINDOW_OCCLUDED, SDL_EVENT_WINDOW_HIDDEN, SDL_EVENT_WINDOW_MINIMIZED -> isOccluded = true
-            SDL_EVENT_WINDOW_FOCUS_GAINED -> context.windowInfo.isWindowFocused = true
+            SDL_EVENT_WINDOW_FOCUS_GAINED -> {
+                context.windowInfo.isWindowFocused = true
+                wantsAttention = false
+            }
             SDL_EVENT_WINDOW_FOCUS_LOST -> context.windowInfo.isWindowFocused = false
             SDL_EVENT_SYSTEM_THEME_CHANGED -> isDark = isDesktopDark()
 
