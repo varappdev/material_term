@@ -42,7 +42,12 @@ internal fun pointerModifiers(modifiers: Int) = PointerKeyboardModifiers(
 private infix fun Int.has(mask: Int) = this and mask != 0
 
 private fun key(code: Int, isNumLockOn: Boolean): Key =
-    (if (isNumLockOn) null else NUMBER_PAD_WITHOUT_NUM_LOCK[code]) ?: KEYS[code] ?: Key.Unknown
+    (if (isNumLockOn) null else NUMBER_PAD_WITHOUT_NUM_LOCK[code]) ?: KEYS[code] ?: otherKey(code)
+
+/** Compose has no name for the key, such as one for ö, but it still has to differ from other keys. */
+private fun otherKey(code: Int): Key = if (code == SDLK_UNKNOWN) Key.Unknown else Key(OTHER_KEYS or code.toLong())
+
+private const val OTHER_KEYS = 1L shl 62
 
 private val NUMBER_PAD_WITHOUT_NUM_LOCK = mapOf(
     SDLK_KP_0 to Key.Insert,
@@ -108,6 +113,12 @@ private val KEYS = mapOf(
     SDLK_KP_DIVIDE to Key.NumPadDivide,
     SDLK_KP_ENTER to Key.NumPadEnter,
 
+    SDLK_APPLICATION to Key.Menu,
+    SDLK_PRINTSCREEN to Key.PrintScreen,
+    SDLK_PAUSE to Key.Break,
+    SDLK_CAPSLOCK to Key.CapsLock,
+    SDLK_SCROLLLOCK to Key.ScrollLock,
+    SDLK_NUMLOCKCLEAR to Key.NumLock,
     SDLK_LSHIFT to Key.ShiftLeft, SDLK_RSHIFT to Key.ShiftRight,
     SDLK_LCTRL to Key.CtrlLeft, SDLK_RCTRL to Key.CtrlRight,
     SDLK_LALT to Key.AltLeft, SDLK_RALT to Key.AltRight,

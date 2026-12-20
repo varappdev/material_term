@@ -420,13 +420,107 @@ class EmulatorTest {
             }
         }
     }
+
+    @Test
+    fun keepsTheKeyboardModesOfEachScreenOnAStack() {
+        val terminal = terminal()
+        fun flags(): String {
+            replies.clear()
+            terminal.feed("$ESC[?u")
+            return replies.single()
+        }
+        assertEquals("$ESC[?0u", flags())
+        terminal.feed("$ESC[>1u$ESC[>5u")
+        assertEquals("$ESC[?5u", flags())
+        terminal.feed("$ESC[=2;2u")
+        assertEquals("$ESC[?7u", flags())
+        terminal.feed("$ESC[=1;3u")
+        assertEquals("$ESC[?6u", flags())
+        terminal.feed("$ESC[=8u")
+        assertEquals("$ESC[?8u", flags())
+        terminal.feed("$ESC[?1049h")
+        assertEquals("$ESC[?0u", flags())
+        terminal.feed("$ESC[>3u$ESC[?1049l")
+        assertEquals("$ESC[?8u", flags())
+        terminal.feed("$ESC[<u")
+        assertEquals("$ESC[?1u", flags())
+        terminal.feed("$ESC[<99u")
+        assertEquals("$ESC[?0u", flags())
+        terminal.feed("$ESC[>1u${ESC}c")
+        assertEquals("$ESC[?0u", flags())
+        // The sequence without a prefix still is about the cursor.
+        terminal.feed("$ESC[2;3H$ESC[s$ESC[H$ESC[u")
+        assertEquals(1 to 2, terminal.cursor())
+    }
 }
 
 class InputEncoderTest {
+    private val ctrl = KeyModifiers(ctrl = true)
+    private val shift = KeyModifiers(shift = true)
+    private val a = TerminalKeyEvent(codePoint = 'a'.code, baseCodePoint = 'a'.code)
+
+    private fun encode(flags: Int, event: TerminalKeyEvent, application: Boolean = false) =
+        InputEncoder.key(event, flags, application, newLineMode = false)
+
+    private fun encode(flags: Int, key: TerminalKey, modifiers: KeyModifiers = KeyModifiers.None, action: KeyAction = KeyAction.Press) =
+        encode(flags, TerminalKeyEvent(key, modifiers = modifiers, action = action))
+
+    @Test
+    fun disambiguatesKeys() {
+        assertEquals("a", encode(1, a.copy(text = "a")))
+        assertEquals("$ESC[97;5u", encode(1, a.copy(modifiers = ctrl)))
+        assertEquals("$ESC[97;6u", encode(1, a.copy(shiftedCodePoint = 'A'.code, modifiers = ctrl.copy(shift = true))))
+        assertEquals("$ESC[27u", encode(1, TerminalKey.Escape))
+        assertEquals("\r", encode(1, TerminalKey.Enter))
+        assertEquals("$ESC[13;2u", encode(1, TerminalKey.Enter, shift))
+        assertEquals("$ESC[9;5u", encode(1, TerminalKey.Tab, ctrl))
+        assertEquals("$ESC[57414u", encode(1, TerminalKey.KeypadEnter))
+        assertEquals("$ESC[A", encode(1, TerminalKeyEvent(TerminalKey.Up), application = true))
+        assertEquals("$ESC[P", encode(1, TerminalKey.F1))
+        assertEquals("$ESC[13;2~", encode(1, TerminalKey.F3, shift))
+        assertEquals("", encode(1, TerminalKey.ShiftLeft, shift))
+        assertEquals("", encode(1, a.copy(modifiers = ctrl, action = KeyAction.Release)))
+        // The keys that stay on don't get in the way of shortcuts and Enter.
+        val locks = KeyModifiers(capsLock = true, numLock = true)
+        assertEquals("$ESC[97;5u", encode(1, a.copy(modifiers = locks.copy(ctrl = true))))
+        assertEquals("\r", encode(1, TerminalKey.Enter, locks))
+        assertEquals("$ESC[1;193A", encode(1, TerminalKey.Up, locks))
+    }
+
+    @Test
+    fun reportsRepeatsAndReleases() {
+        assertEquals("a", encode(3, a.copy(text = "a", action = KeyAction.Repeat)))
+        assertEquals("$ESC[97;1:3u", encode(3, a.copy(action = KeyAction.Release)))
+        assertEquals("$ESC[97;5:2u", encode(3, a.copy(modifiers = ctrl, action = KeyAction.Repeat)))
+        assertEquals("$ESC[1;1:3A", encode(3, TerminalKey.Up, action = KeyAction.Release))
+        assertEquals("", encode(3, TerminalKey.Enter, action = KeyAction.Release))
+        assertEquals("$ESC[13;1:3u", encode(10, TerminalKey.Enter, action = KeyAction.Release))
+        // Without the flag for it, what is ambiguous stays so.
+        assertEquals("\u0001", encode(2, a.copy(modifiers = ctrl)))
+        assertEquals("$ESC", encode(2, TerminalKey.Escape))
+    }
+
+    @Test
+    fun reportsAllKeysWithTheirText() {
+        assertEquals("$ESC[97u", encode(8, a.copy(text = "a")))
+        assertEquals("$ESC[97;;97u", encode(24, a.copy(text = "a")))
+        val upper = a.copy(shiftedCodePoint = 'A'.code, modifiers = shift, text = "A")
+        assertEquals("$ESC[97:65;2;65u", encode(28, upper))
+        assertEquals("$ESC[97:65;2:3u", encode(30, upper.copy(action = KeyAction.Release, text = "")))
+        assertEquals("$ESC[57441;2u", encode(8, TerminalKey.ShiftLeft, shift))
+        assertEquals("$ESC[13u", encode(8, TerminalKey.Enter))
+        assertEquals("$ESC[57404;129;53u", encode(24, TerminalKeyEvent(TerminalKey.Keypad5, '5'.code, modifiers = KeyModifiers(numLock = true), text = "5")))
+        val cyrillic = TerminalKeyEvent(codePoint = 0x441, baseCodePoint = 'c'.code, modifiers = ctrl)
+        assertEquals("$ESC[1089::99;5u", encode(5, cyrillic))
+        assertEquals("\u0003", encode(0, cyrillic))
+        assertEquals("$ESC[0;;128077u", InputEncoder.text("👍", 24))
+        assertEquals("👍", InputEncoder.text("👍", 8))
+    }
+
     @Test
     fun encodesKeys() {
         fun key(key: TerminalKey, modifiers: KeyModifiers = KeyModifiers.None, application: Boolean = false) =
-            InputEncoder.key(key, modifiers, application, newLineMode = false)
+            InputEncoder.classicKey(TerminalKeyEvent(key, modifiers = modifiers), application, newLineMode = false)
         assertEquals("$ESC[A", key(TerminalKey.Up))
         assertEquals("${ESC}OA", key(TerminalKey.Up, application = true))
         assertEquals("$ESC[1;5C", key(TerminalKey.Right, KeyModifiers(ctrl = true), application = true))

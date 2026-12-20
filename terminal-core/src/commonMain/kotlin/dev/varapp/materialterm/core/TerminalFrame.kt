@@ -73,4 +73,6 @@ class TerminalFrame internal constructor(
     val isMouseTrackedInPixels: Boolean,
     /** What the program wants the pointer of the mouse to look like, or null if it doesn't care. */
     val pointerShape: PointerShape?,
+    /** The program can tell all keys apart, see [TerminalKeyEvent.hasClassicForm]. */
+    val isKeyboardEnhanced: Boolean,
 )

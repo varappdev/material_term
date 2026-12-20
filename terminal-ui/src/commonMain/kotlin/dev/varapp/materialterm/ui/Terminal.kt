@@ -178,6 +178,7 @@ fun Terminal(
         )
         InputField(
             session = session,
+            isFocused = isFocused,
             selection = { selection },
             clearSelection = { selection = null },
             style = metrics.style.copy(color = Color(0xFF000000.toInt() or frame.value.palette.foreground)),
@@ -227,6 +228,7 @@ private val PointerShape.icon: PointerIcon
 @Composable
 private fun InputField(
     session: TerminalSession,
+    isFocused: Boolean,
     selection: () -> TerminalSelection?,
     clearSelection: () -> Unit,
     style: TextStyle,
@@ -234,19 +236,23 @@ private fun InputField(
 ) {
     val state = rememberTextFieldState()
     val scope = rememberCoroutineScope()
+    val windowInfo = LocalWindowInfo.current
+    val keyboard = remember(session) { KeyboardHandler(session) }
 
     @Suppress("DEPRECATION") // Its successor has no common way to read or write text.
     val clipboard = LocalClipboardManager.current
 
     val actions = remember(session, clipboard) {
         object : TerminalActions {
+            override fun clearSelection() = clearSelection.invoke()
+
             override fun flushText() {
-                clearSelection()
                 if (state.composition != null || state.text.isEmpty()) return
                 val text = state.text.toString()
                 state.clearText()
+                clearSelection()
                 // Some keyboards have Enter as text.
-                session.type(text.replace('\n', '\r'))
+                keyboard.type(text.replace('\n', '\r'))
             }
 
             override fun copy() {
@@ -268,9 +274,14 @@ private fun InputField(
         snapshotFlow { state.text.isNotEmpty() && state.composition == null }.collect { if (it) actions.flushText() }
     }
 
+    LaunchedEffect(state, keyboard) {
+        snapshotFlow { state.composition != null }.collect { if (it) keyboard.compositionStarted() }
+    }
+    LaunchedEffect(keyboard, isFocused) { if (!isFocused) keyboard.releaseAll() }
+
     BasicTextField(
         state = state,
-        modifier = modifier.onPreviewKeyEvent { session.handleKey(it, actions) },
+        modifier = modifier.onPreviewKeyEvent { keyboard.handle(it, windowInfo.keyboardModifiers, actions) },
         textStyle = style,
         cursorBrush = SolidColor(Color.Transparent),
         lineLimits = TextFieldLineLimits.SingleLine,

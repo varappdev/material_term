@@ -169,13 +169,44 @@ class TerminalSession(
     }
 
     /** Sends text that the user has typed. */
-    fun type(text: String) = userInput { send(text) }
+    fun type(text: String) = userInput { send(emulator.encodeText(text)) }
 
     /** Sends a character that the user has typed with Ctrl or Alt. */
-    fun type(character: Char, modifiers: KeyModifiers) = userInput { send(InputEncoder.character(character, modifiers)) }
+    fun type(character: Char, modifiers: KeyModifiers) = userInput {
+        if (emulator.isKeyboardEnhanced) {
+            val lower = character.lowercaseChar()
+            val isUpper = lower != character
+            val isShortcut = modifiers.ctrl || modifiers.alt || modifiers.meta
+            stroke(
+                TerminalKeyEvent(
+                    codePoint = lower.code,
+                    shiftedCodePoint = if (isUpper) character.code else 0,
+                    modifiers = if (isUpper) modifiers.copy(shift = true) else modifiers,
+                    text = if (isShortcut) "" else character.toString(),
+                ),
+            )
+        } else {
+            send(InputEncoder.character(character, modifiers))
+        }
+    }
 
+    /** Presses the key and lets go of it. */
     fun press(key: TerminalKey, modifiers: KeyModifiers = KeyModifiers.None) = userInput {
-        send(InputEncoder.key(key, modifiers, emulator.applicationCursor, emulator.newLineMode))
+        stroke(TerminalKeyEvent(key, modifiers = modifiers))
+    }
+
+    private fun stroke(event: TerminalKeyEvent) {
+        send(emulator.encodeKey(event))
+        send(emulator.encodeKey(event.copy(action = KeyAction.Release, text = "")))
+    }
+
+    /** Reports what happened to a key of a real keyboard, as far as the program wants to know. */
+    fun key(event: TerminalKeyEvent) = command {
+        val encoded = emulator.encodeKey(event)
+        // Holding Ctrl to click a link in the history shouldn't leave it.
+        val isInput = event.action != KeyAction.Release && event.key?.isModifier != true
+        if (isInput && encoded.isNotEmpty()) emulator.followOutput()
+        send(encoded)
     }
 
     fun paste(text: String) = userInput { send(InputEncoder.paste(text, emulator.bracketedPaste)) }
@@ -195,9 +226,7 @@ class TerminalSession(
             report != null -> repeat(count) { input.trySend(report) }
             emulator.wheelSendsArrows -> {
                 val key = if (lines < 0) TerminalKey.Up else TerminalKey.Down
-                repeat(count) {
-                    send(InputEncoder.key(key, KeyModifiers.None, emulator.applicationCursor, emulator.newLineMode))
-                }
+                repeat(count) { send(emulator.encodeKey(TerminalKeyEvent(key))) }
             }
             else -> emulator.scrollView(lines)
         }

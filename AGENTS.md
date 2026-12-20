@@ -30,6 +30,8 @@ Bytes from a `TerminalConnection` → `VtParser` → `Emulator` → `Screen` →
 - **Images**: each `Screen` has a `Graphics`, which answers the commands of kitty's graphics protocol. A placement is
   anchored to a line number, so it scrolls by itself while the history grows. Everything else that renumbers or moves
   rows has to tell `Graphics`. The emulator unpacks and decodes images itself, because it has to reply how that went.
+- **Keys**: the UI reports whole key events and `InputEncoder` decides what to send, because only the session knows
+  the modes of the program. Text still goes through the input method, and `KeyboardHandler` joins it with its key.
 - **Cursor**: ncurses sends `CSI ? 12 l` whenever it shows the cursor, so that returns to the user's blinking setting
   instead of turning it off.
 

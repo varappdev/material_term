@@ -90,6 +90,8 @@ private class FakePrimarySelection : PrimarySelection {
     override var text: String? = null
 }
 
+private const val ESC = "\u001B"
+
 class TerminalTest {
     private val connection = FakeConnection()
     private val clipboard = FakeClipboard("pasted")
@@ -157,6 +159,39 @@ class TerminalTest {
         input.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.C) } }
         input.performKeyInput { pressKey(Key.DirectionUp) }
         awaitWritten("éb\r\u0003\u001B[A")
+    }
+
+    @Test
+    fun reportsKeysInTheProtocolOfKitty() = terminalTest {
+        show("$ESC[>11ux", "x")
+        waitUntil { frame.isKeyboardEnhanced }
+        input.performKeyInput { keyDown(Key.CtrlLeft) }
+        input.performKeyInput { keyDown(Key.I) }
+        input.performKeyInput { keyUp(Key.I) }
+        input.performKeyInput { keyUp(Key.CtrlLeft) }
+        input.performKeyInput { pressKey(Key.Tab) }
+        awaitWritten("$ESC[57442;5u$ESC[105;5u$ESC[105;5:3u$ESC[57442;1:3u$ESC[9u$ESC[9;1:3u")
+    }
+
+    @Test
+    fun connectsTextWithItsKey() = terminalTest {
+        show("$ESC[>27ux", "x")
+        input.performKeyInput { keyDown(Key.A) }
+        input.performTextInput("a")
+        input.performKeyInput { keyUp(Key.A) }
+        input.performTextInput("漢")
+        awaitWritten("$ESC[97;;97u$ESC[97;1:3u$ESC[0;;28450u")
+    }
+
+    @Test
+    fun keepsItsOwnShortcutsFromThePrograms() = terminalTest {
+        show("$ESC[>3ux", "x")
+        waitUntil { frame.isKeyboardEnhanced }
+        input.performKeyInput {
+            withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.V) } }
+        }
+        input.performKeyInput { pressKey(Key.Escape) }
+        awaitWritten("pasted$ESC[27u$ESC[27;1:3u")
     }
 
     @Test

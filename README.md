@@ -43,6 +43,10 @@ Programs can show images with the [graphics protocol of kitty](https://sw.kovidg
 including animations, Unicode placeholders and relative placements. `kitten icat picture.png` is a way to try it.
 They can't read images back. Images in shared memory only work on Linux, and files anywhere.
 
+Programs can tell all keys apart with the [keyboard protocol of kitty](https://sw.kovidgoyal.net/kitty/keyboard-protocol/),
+such as Tab from Ctrl+I, and learn when keys repeat and are released. They have to ask for it, as Neovim and fish do.
+The shortcuts above stay with the terminal. `kitten show-key -m kitty` shows what programs get.
+
 ## Settings
 
 Theme, font and its size, opacity of the background, cursor, length of the history, and the bell. Ctrl+, opens
@@ -82,7 +86,8 @@ For Android:
 
 - Characters of several code points with a width of their own, such as flags, skin tones and families. They
   show as their parts, which is also how most programs count them.
-- The keyboard protocol of kitty.
+- In the keyboard protocol of kitty: keys from F13 on, media keys, and the number pad as such without Num Lock. Keys
+  that Compose has no name for, such as ß, count as another key with Shift if that types something unrelated.
 - Tabs and search.
 
 `tools/generate-width-table.py` writes the table of character widths again for a newer Unicode.

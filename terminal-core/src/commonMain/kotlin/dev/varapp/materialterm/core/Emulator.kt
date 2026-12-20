@@ -61,6 +61,9 @@ internal class Emulator(
     private var screen = mainScreen
     private var savedMain: SavedCursor? = null
     private var savedAlternate: SavedCursor? = null
+    private val mainKeyboard = KeyboardModes()
+    private val alternateKeyboard = KeyboardModes()
+    private val keyboard get() = if (screen === mainScreen) mainKeyboard else alternateKeyboard
 
     var size = size
         private set
@@ -111,10 +114,8 @@ internal class Emulator(
     private var pointerShape: PointerShape? = null
     private var alternateScroll = true
 
-    var newLineMode = false
-        private set
-    var applicationCursor = false
-        private set
+    private var newLineMode = false
+    private var applicationCursor = false
     var bracketedPaste = false
         private set
     var focusReporting = false
@@ -164,6 +165,7 @@ internal class Emulator(
             isMouseTracked = mouseTracking != MouseTracking.Off,
             isMouseTrackedInPixels = mouseTracking != MouseTracking.Off && pixelMouse,
             pointerShape = pointerShape,
+            isKeyboardEnhanced = isKeyboardEnhanced,
         )
     }
 
@@ -203,6 +205,14 @@ internal class Emulator(
             if (number < last && !line.wrapped) append('\n')
         }
     }
+
+    val isKeyboardEnhanced: Boolean get() = KeyboardModes.isEnhanced(keyboard.flags)
+
+    /** Empty if the program doesn't want to know. */
+    fun encodeKey(event: TerminalKeyEvent): String =
+        InputEncoder.key(event, keyboard.flags, applicationCursor, newLineMode)
+
+    fun encodeText(text: String): String = InputEncoder.text(text, keyboard.flags)
 
     fun encodeMouse(event: TerminalMouseEvent): ByteArray? = InputEncoder.mouse(
         event,
@@ -435,6 +445,8 @@ internal class Emulator(
         alternateScreen.graphics.clear()
         savedMain = null
         savedAlternate = null
+        mainKeyboard.clear()
+        alternateKeyboard.clear()
         softReset()
         autoWrap = true
         reversed = false
@@ -485,7 +497,10 @@ internal class Emulator(
             prefix == '>' -> when (final) {
                 'c' -> listener.reply("\u001B[>0;100;0c")
                 'q' -> listener.reply("\u001BP>|material-term\u001B\\")
+                'u' -> keyboard.push(parameters.get(0))
             }
+            prefix == '<' -> if (final == 'u') keyboard.pop(parameters.get(0, 1))
+            prefix == '=' -> if (final == 'u') keyboard.change(parameters.get(0), parameters.get(1, 1))
             prefix == null -> plainCsi(parameters, final)
         }
     }
@@ -522,6 +537,7 @@ internal class Emulator(
             'J' -> eraseInDisplay(parameters.get(0))
             'K' -> eraseInLine(parameters.get(0))
             'n' -> if (parameters.get(0) == 6) reportCursor("?")
+            'u' -> listener.reply("\u001B[?${keyboard.flags}u")
         }
     }
 
