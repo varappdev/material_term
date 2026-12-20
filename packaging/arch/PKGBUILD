@@ -1,0 +1,47 @@
+# Packages this checkout, along with changes that aren't committed: cd packaging/arch && makepkg -si
+
+_repo=$(realpath "$startdir/../..")
+
+pkgname=material-term
+# Not a pkgver(), as makepkg would write its result into this file every time.
+pkgver=1.0.0.r$(git -C "$_repo" rev-list --count HEAD).g$(git -C "$_repo" rev-parse --short HEAD)
+pkgrel=1
+pkgdesc='Terminal emulator in the colours of Material 3'
+arch=(x86_64 aarch64)
+license=('Apache-2.0 OR MIT')
+depends=(
+    bash
+    fontconfig
+    'java-runtime>=17'
+    libglvnd
+    libx11
+    libxkbcommon
+    wayland
+)
+makedepends=(git 'java-environment>=17')
+optdepends=(
+    'libxcursor: for X11'
+    'libxext: for X11'
+    'libxi: for X11'
+    'libxrandr: for X11'
+    'pipewire-audio: for the bell'
+    'sound-theme-freedesktop: for the bell'
+    'xdg-utils: to open links'
+)
+
+build() {
+    cd "$_repo"
+    # With the default Java and not the newest, which Gradle may not know yet.
+    ./gradlew :desktop-app:packageFiles
+}
+
+package() {
+    cd "$_repo"
+    local app=$pkgdir/usr/share/java/$pkgname
+    install -d "$app"
+    cp -r desktop-app/build/package-files/. "$app"
+    chmod -R u=rwX,go=rX "$app"
+    install -Dm755 packaging/arch/material-term.sh "$pkgdir/usr/bin/$pkgname"
+    install -Dm644 -t "$pkgdir/usr/share/applications" packaging/arch/material-term.desktop
+    install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSES/*
+}

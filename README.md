@@ -27,6 +27,16 @@ of Compose may need changes there.
 ./gradlew allTests :terminal-pty:test       # needs a Unix, and no display
 ```
 
+On Arch Linux, this builds and installs a package of the checkout, with an entry for the menu of the desktop:
+
+```sh
+cd packaging/arch && makepkg -si
+```
+
+It starts with the newest Java in `/usr/lib/jvm`, whichever is the default. `MATERIAL_TERM_JAVA_HOME=/usr/lib/jvm/java-21-openjdk`
+chooses another. From Java 21 on it uses the generational ZGC, which hardly ever pauses the app.
+`MATERIAL_TERM_ZGC=0` turns that off, which saves about 120 MB and some CPU time.
+
 | Keys | |
 | --- | --- |
 | Ctrl+, | Open or close the settings |

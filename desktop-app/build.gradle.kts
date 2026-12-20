@@ -66,3 +66,17 @@ compose.desktop {
         }
     }
 }
+
+// Everything but Java, for packages that use the one of the system.
+tasks.register<Sync>("packageFiles") {
+    val directory = layout.buildDirectory.dir("package-files")
+    val options = compose.desktop.application.jvmArgs.toList()
+    into(directory)
+    into("lib") {
+        from(tasks.jar, configurations.runtimeClasspath)
+        duplicatesStrategy = DuplicatesStrategy.FAIL
+    }
+    into("resources") { from("resources/common") }
+    inputs.property("options", options)
+    doLast { directory.get().file("java-options").asFile.writeText(options.joinToString("\n", postfix = "\n")) }
+}

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Material Term
+GenericName=Terminal
+Comment=Use the command line
+Exec=material-term
+Icon=utilities-terminal
+Categories=System;TerminalEmulator;
+Keywords=shell;prompt;command;commandline;
+StartupWMClass=material-term
