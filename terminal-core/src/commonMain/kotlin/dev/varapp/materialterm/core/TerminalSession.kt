@@ -349,9 +349,8 @@ class TerminalSession(
             // The program may have crashed before the end of its update.
             if (emulator.synchronizedUpdate && updateStart.elapsedNow() > MAX_UPDATE_TIME) emulator.endSynchronizedUpdate()
             if (emulator.animate()) isDirty = true
-            // Draw when there is nothing else to do, or when it is about time.
-            val isIdle = commands.isEmpty && (!isOpen || output.isEmpty) && !emulator.isUploading
-            if (isDirty && !emulator.synchronizedUpdate && (isIdle || isFrameDue())) publish()
+            // Even with nothing else to do, as a fast program pauses far more often than the display draws.
+            if (isDirty && !emulator.synchronizedUpdate && isFrameDue()) publish()
 
             // Drain what is ready without paying for select() and timeout scheduling on every chunk.
             val command = commands.tryReceive().getOrNull()

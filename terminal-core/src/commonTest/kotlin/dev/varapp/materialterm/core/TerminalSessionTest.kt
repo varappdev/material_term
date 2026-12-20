@@ -5,12 +5,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -152,6 +155,25 @@ class TerminalSessionTest {
             assertTrue(text == "ready" || text.length == 2 && text[0] == text[1], "showed $text")
         }
         assertTrue(session.frames.value.lines[0].text() != "ready")
+    }
+
+    /** Output often comes in pieces with short breaks, and nobody sees a frame for each of them. */
+    @Test
+    fun makesNoMoreFramesThanTheDisplayShows() = sessionTest { session ->
+        session.resize(size)
+        connection.output.send("ready")
+        session.awaitLine("ready")
+        val start = TimeSource.Monotonic.markNow()
+        var frames = 0
+        val counter = launch { session.frames.collect { frames++ } }
+        repeat(200) {
+            connection.output.send("\r\u001B[K$it")
+            delay(1)
+        }
+        session.awaitLine("199")
+        counter.cancelAndJoin()
+        val most = start.elapsedNow().inWholeMilliseconds / 16 + 2
+        assertTrue(frames <= most, "made $frames frames instead of at most $most")
     }
 
     @Test

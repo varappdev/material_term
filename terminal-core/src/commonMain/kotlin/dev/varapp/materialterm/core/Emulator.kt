@@ -282,9 +282,6 @@ internal class Emulator(
         wrapPending = false
     }
 
-    /** True while receiving a multi-chunk image transfer. */
-    val isUploading: Boolean get() = screen.graphics.isUploading
-
     /** Goes on with animations. Returns whether that changed anything. */
     fun animate(): Boolean = screen.graphics.animate()
 

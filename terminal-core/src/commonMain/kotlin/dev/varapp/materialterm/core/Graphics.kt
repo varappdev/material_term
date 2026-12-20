@@ -108,9 +108,6 @@ internal class Graphics(private val host: Host) {
     private var upload: Upload? = null
     private var nextId = FIRST_OWN_ID
 
-    /** True while receiving a multi-chunk image transfer. */
-    val isUploading: Boolean get() = upload != null
-
     /** Does what the [command] says. Returns how far that moves the cursor, or null if it stays. */
     fun execute(bytes: ByteArray, start: Int, end: Int, site: Site): Extent? {
         val command = scratchCommand
