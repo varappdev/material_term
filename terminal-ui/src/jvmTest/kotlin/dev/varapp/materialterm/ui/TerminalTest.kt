@@ -332,6 +332,17 @@ class TerminalTest {
     }
 
     @Test
+    fun paintsEmojiAsLargeAsTheirCells() = terminalTest {
+        show("😀", lastLine = "😀")
+        val pixels = terminal.captureToImage().toPixelMap()
+        val background = Color(0xFF000000.toInt() or TerminalPalette.Dark.background)
+        val painted = (0 until (4 * cellWidth).toInt()).filter { x -> (0 until cellHeight.toInt()).any { pixels[x, it] != background } }
+        // Without the cursor, which is behind it.
+        val emoji = painted.filter { it < 2 * cellWidth }
+        assertTrue(emoji.last() - emoji.first() > 1.6f * cellWidth, "from ${emoji.first()} to ${emoji.last()} of ${2 * cellWidth}")
+    }
+
+    @Test
     fun letsOnlyTheDefaultBackgroundShowThrough() = terminalTest(backgroundOpacity = 0.5f) {
         show("\u001B[?25l\u001B[41m \u001B[m█ \u001B[7m \u001B[m.", " █  .")
         val pixels = terminal.captureToImage().toPixelMap()

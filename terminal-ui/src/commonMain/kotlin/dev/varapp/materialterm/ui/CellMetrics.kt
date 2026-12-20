@@ -86,4 +86,6 @@ internal class TextSegment(
     val scale: Float,
     /** Don't draw above or below the row. */
     val isClipped: Boolean = false,
+    /** How far below that of the row its baseline is. */
+    val shift: Float = 0f,
 )

@@ -29,6 +29,7 @@ Bytes from a `TerminalConnection` → `VtParser` → `Emulator` → `Screen` →
 - **Ligatures** must not cross colours or the cursor. Skia only separates shaping for a different font or baseline,
   and not for other colours, spacing or font features, hence the tiny `ODD_SHIFT`.
 - **Nerd Font icons** are two cells wide although programs count one. They use the next cell if it is blank.
+  So do emoji that count as one, such as ❤️. `EmojiMetrics` fits the picture of an emoji, and not its wide margins.
 - **Images**: each `Screen` has a `Graphics`, which answers the commands of kitty's graphics protocol. A placement is
   anchored to a line number, so it scrolls by itself while the history grows. Everything else that renumbers or moves
   rows has to tell `Graphics`. The emulator unpacks and decodes images itself, because it has to reply how that went.

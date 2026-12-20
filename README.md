@@ -90,6 +90,7 @@ For Android:
 
 - Characters of several code points, such as flags, skin tones and families, show as their parts unless the program
   turns on mode 2027. Most programs that don't also count them that way.
+- Whether ❤ or ⚡ shows as text or as an emoji is up to the fonts, because Skia ignores what the program asks for.
 - In the keyboard protocol of kitty: keys from F13 on, media keys, and the number pad as such without Num Lock. Keys
   that Compose has no name for, such as ß, count as another key with Shift if that types something unrelated.
 - Tabs and search.

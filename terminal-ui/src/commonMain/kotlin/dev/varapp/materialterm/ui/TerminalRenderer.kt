@@ -34,6 +34,7 @@ import dev.varapp.materialterm.core.TerminalLine
 import dev.varapp.materialterm.core.TerminalPalette
 import dev.varapp.materialterm.core.TerminalSelection
 import dev.varapp.materialterm.core.UnderlineStyle
+import kotlin.math.round
 
 /** Draws frames. Keeps what it has prepared for the rows in view, since most of them are in the next frame too. */
 internal class TerminalRenderer(
@@ -59,12 +60,14 @@ internal class TerminalRenderer(
 
     private val mesh = RectangleMesh()
     private val meshPaint = Paint()
+    private val emoji = EmojiMetrics(measurer, metrics)
     private val glyphAtlas = GlyphAtlas(measurer, metrics)
     private val textBuffer = StringBuilder(256)
     private val spanBuffer = ArrayList<AnnotatedString.Range<SpanStyle>>()
     private var palette: TerminalPalette? = null
     private var isReversed = false
     private var cachedColors: CellColors? = null
+    private var columns = 0
 
     fun DrawScope.draw(
         frame: TerminalFrame,
@@ -80,6 +83,12 @@ internal class TerminalRenderer(
             palette = frame.palette
             isReversed = frame.isReversed
             cachedColors = CellColors(frame.palette, frame.isReversed)
+        }
+        if (frame.size.columns != columns) {
+            // Characters that also use the next cell may have one now, or not any more.
+            rows.clear()
+            split = null
+            columns = frame.size.columns
         }
         val colors = cachedColors!!
         val hasImages = frame.images.isNotEmpty()
@@ -296,8 +305,6 @@ internal class TerminalRenderer(
                 }
                 continue
             }
-            // Programs count icons as one cell, but they are drawn for two. Use the next one if it is free.
-            val isIcon = codePoint in PRIVATE_USE || codePoint >= FIRST_PRIVATE_PLANE
             if (width == 1 && codePoint !in SEPARATORS && metrics.fitsCell(codePoint, character)) {
                 val fgArgb = colors.foregroundArgb(style)
                 val flags = (if (style.bold) 1 else 0) or (if (style.italic) 2 else 0)
@@ -318,9 +325,8 @@ internal class TerminalRenderer(
                 lastNonBlank = text.length
             } else {
                 finish(column)
-                val cells = if (isIcon && line.textAt(column + 1).isBlank()) 2 else width
                 (segments ?: ArrayList<TextSegment>().also { segments = it }) +=
-                    layOutCharacter(character, column, cells, style, colors.foreground(style), centered = !isIcon)
+                    layOutCharacter(line, column, style, colors.foreground(style))
                 finish(column + 1)
             }
         }
@@ -355,20 +361,30 @@ internal class TerminalRenderer(
     }
 
     /** A single character in its cells, smaller if it is too wide for them. */
-    private fun layOutCharacter(
-        character: String,
-        column: Int,
-        width: Int,
-        style: CellStyle,
-        color: Color,
-        centered: Boolean = true,
-    ): TextSegment {
-        val layout = measurer.measure(AnnotatedString(character, spanStyle(style, color)), metrics.style, softWrap = false)
-        val available = width * metrics.width
+    private fun layOutCharacter(line: TerminalLine, column: Int, style: CellStyle, color: Color): TextSegment {
+        val text = AnnotatedString(line.textAt(column), spanStyle(style, color))
+        val layout = measurer.measure(text, metrics.style, softWrap = false)
+        val codePoint = line.codePointAt(column)
+        val isIcon = codePoint in PRIVATE_USE || codePoint >= FIRST_PRIVATE_PLANE
+        val picture = if (!isIcon && emoji.isEmoji(codePoint, layout)) emoji.picture else null
+        // Programs count icons and some emoji as one cell, but they are drawn for two. Use the next one if it is free.
+        val isNextFree = column + 1 < columns && line.textAt(column + 1).isBlank()
+        val cells = if ((isIcon || picture != null) && isNextFree) 2 else line.widthAt(column)
+        val x = column * metrics.width
+        val available = cells * metrics.width
+        if (picture != null) {
+            val scale = minOf(available / picture.width, metrics.height / picture.height, 1f)
+            return TextSegment(
+                x = round(x + available / 2 - picture.center.x * scale),
+                layout = layout,
+                scale = scale,
+                shift = round(metrics.height / 2 - picture.center.y * scale - metrics.baseline),
+            )
+        }
         val needed = layout.getLineRight(0).coerceAtLeast(1f)
         val scale = (available / needed).coerceAtMost(1f)
-        val margin = if (centered) (available - needed * scale) / 2 else 0f
-        return TextSegment(column * metrics.width + margin, layout, scale, isClipped = character[0].code in SEPARATORS)
+        val margin = if (isIcon) 0f else (available - needed * scale) / 2
+        return TextSegment(x + margin, layout, scale, isClipped = codePoint in SEPARATORS)
     }
 
     /** There are no ligatures between an odd span and one that isn't, because their baselines are different. */
@@ -391,11 +407,12 @@ internal class TerminalRenderer(
 
     private fun DrawScope.drawText(segment: TextSegment, y: Float) {
         // Fallback fonts have other heights, but everything shares one baseline.
-        val topLeft = Offset(segment.x, y + metrics.baseline - segment.layout.firstBaseline)
+        val baseline = y + metrics.baseline + segment.shift
+        val topLeft = Offset(segment.x, baseline - segment.layout.firstBaseline)
         if (segment.scale == 1f) {
             drawText(segment.layout, topLeft = topLeft)
         } else {
-            scale(segment.scale, pivot = Offset(segment.x, y + metrics.baseline)) { drawText(segment.layout, topLeft = topLeft) }
+            scale(segment.scale, pivot = Offset(segment.x, baseline)) { drawText(segment.layout, topLeft = topLeft) }
         }
     }
 
@@ -517,7 +534,7 @@ internal class TerminalRenderer(
                 val character = line.textAt(column)
                 val style = line.styleAt(column)
                 if (character.isNotBlank() && !style.hidden && line.codePointAt(column) != IMAGE_PLACEHOLDER) {
-                    val segment = layOutCharacter(character, column, line.widthAt(column), style, colors.defaultBackground)
+                    val segment = layOutCharacter(line, column, style, colors.defaultBackground)
                     drawSegment(segment, topLeft.y)
                 }
             }
