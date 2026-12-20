@@ -41,9 +41,11 @@ import androidx.compose.ui.platform.asAwtTransferable
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.materialkolor.dynamiccolor.ColorSpec.SpecVersion
 import com.materialkolor.dynamiccolor.Variant
+import dev.varapp.materialterm.desktop.PreviewTheme
 import dev.varapp.materialterm.desktop.resources.Res
 import dev.varapp.materialterm.desktop.resources.android_instructions
 import dev.varapp.materialterm.desktop.resources.android_theme
@@ -256,3 +258,21 @@ private val Variant.label: StringResource get() = when (this) {
     Variant.FIDELITY -> Res.string.fidelity
     Variant.CMF -> Res.string.two_colors
 }
+
+@Composable
+private fun ColorsGroupPreview(initial: Settings) {
+    PreviewTheme {
+        var settings by remember { mutableStateOf(initial) }
+        Column(Modifier.padding(16.dp)) {
+            ColorsGroup(settings, builtInThemes.values.toList(), isDark = false) { settings = it }
+        }
+    }
+}
+
+@Preview(name = "Colours from a theme", widthDp = 400)
+@Composable
+private fun ThemeColorsPreview() = ColorsGroupPreview(Settings(colorSource = ColorSource.Theme))
+
+@Preview(name = "Custom colours", widthDp = 400)
+@Composable
+private fun CustomColorsPreview() = ColorsGroupPreview(Settings(colorSource = ColorSource.Custom))

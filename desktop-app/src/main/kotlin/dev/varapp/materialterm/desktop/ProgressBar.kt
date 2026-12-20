@@ -5,8 +5,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.varapp.materialterm.core.TerminalProgress
 import dev.varapp.materialterm.core.TerminalProgress.Status
@@ -50,7 +54,7 @@ internal fun ProgressBar(session: TerminalSession, modifier: Modifier) {
 @Composable
 private fun WavyBar(progress: TerminalProgress) {
     val colors = MaterialTheme.colorScheme
-    val (targetColor, targetTrack) = when (progress.status) {
+    val [targetColor, targetTrack] = when (progress.status) {
         Status.Running -> colors.primary to colors.secondaryContainer
         Status.Paused -> colors.tertiary to colors.tertiaryContainer
         Status.Failed -> colors.error to colors.errorContainer
@@ -82,3 +86,14 @@ private fun WavyBar(progress: TerminalProgress) {
 
 /** Fits into the margin of the terminal. */
 private val PROGRESS_BAR_HEIGHT = 8.dp
+
+@Preview(name = "Progress bars", widthDp = 400)
+@Composable
+private fun ProgressBarPreview() = PreviewTheme {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        WavyBar(TerminalProgress(null))
+        WavyBar(TerminalProgress(0.6f))
+        WavyBar(TerminalProgress(0.6f, Status.Paused))
+        WavyBar(TerminalProgress(0.6f, Status.Failed))
+    }
+}

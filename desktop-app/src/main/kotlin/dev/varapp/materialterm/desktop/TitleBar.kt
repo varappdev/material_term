@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.varapp.materialterm.desktop.resources.Res
 import dev.varapp.materialterm.desktop.resources.close
@@ -84,4 +85,14 @@ private fun TitleBarButton(name: String, icon: ImageVector, onClick: () -> Unit)
             tint = if (isHovered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+@Preview(name = "Title bar", widthDp = 600)
+@Composable
+private fun TitleBarPreview() = PreviewTheme { PreviewWindowScope().TitleBar(onOpenSettings = {}) }
+
+@Preview(name = "Title bar, maximised, wanting attention", widthDp = 600)
+@Composable
+private fun TitleBarAttentionPreview() = PreviewTheme(isDark = true) {
+    PreviewWindowScope(isDark = true, isMaximised = true, wantsAttention = true).TitleBar(onOpenSettings = {})
 }

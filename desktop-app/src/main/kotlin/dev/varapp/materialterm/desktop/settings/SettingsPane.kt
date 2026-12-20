@@ -49,9 +49,11 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.varapp.materialterm.core.CursorShape
 import dev.varapp.materialterm.desktop.Icons
+import dev.varapp.materialterm.desktop.PreviewTheme
 import dev.varapp.materialterm.desktop.googleSansFlexTypography
 import dev.varapp.materialterm.desktop.language.Language
 import dev.varapp.materialterm.desktop.monospaceFonts
@@ -365,3 +367,24 @@ internal fun <T> Menu(
         }
     }
 }
+
+/** Interactive, so that the IDE's interactive mode can change the settings. */
+@Composable
+private fun SettingsPanePreview(isDark: Boolean, initial: Settings = Settings()) {
+    PreviewTheme(isDark) {
+        var settings by remember { mutableStateOf(initial) }
+        SettingsPane(settings, builtInThemes.values.toList(), isDark, onChange = { settings = it }, onClose = {}, Modifier.padding(8.dp))
+    }
+}
+
+@Preview(name = "Settings, light", widthDp = 400, heightDp = 900)
+@Composable
+private fun SettingsPaneLightPreview() = SettingsPanePreview(isDark = false)
+
+@Preview(name = "Settings, dark", widthDp = 400, heightDp = 900)
+@Composable
+private fun SettingsPaneDarkPreview() = SettingsPanePreview(isDark = true)
+
+@Preview(name = "Settings, custom colours", widthDp = 400, heightDp = 1200)
+@Composable
+private fun SettingsPaneCustomColorsPreview() = SettingsPanePreview(isDark = true, Settings(colorSource = ColorSource.Custom))
