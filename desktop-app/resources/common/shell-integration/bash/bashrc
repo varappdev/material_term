@@ -1,0 +1,8 @@
+# Takes the place of ~/.bashrc, which it has to read itself.
+[[ -r ~/.bashrc ]] && . ~/.bashrc
+
+# The last program may have left its own cursor, or a progress bar if it crashed. This returns to the cursor in the settings.
+__material_term_clean_up() { builtin printf '\e[0 q\e]9;4;0\a'; }
+# At the end, because prompts look at the status of the last command. This works for a list too.
+PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND
+}__material_term_clean_up"

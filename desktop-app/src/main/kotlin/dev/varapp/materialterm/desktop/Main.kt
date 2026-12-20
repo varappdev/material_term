@@ -83,7 +83,8 @@ private fun WindowScope.App(command: List<String>) {
     SaveChanges(store)
     LaunchedEffect(store) { store.watch() }
     val session = remember {
-        TerminalSession(scope, PtyConnector(command.ifEmpty { PtyConnector.defaultShell() }), inflate = ::jvmInflate)
+        val start = integrateShell(command.ifEmpty { PtyConnector.defaultShell() }, System.getenv(), settings.cursor.blinking)
+        TerminalSession(scope, PtyConnector(start.command, environment = start.environment), inflate = ::jvmInflate)
     }
     val sessionTitle by session.title.collectAsState()
     val state by session.state.collectAsState()

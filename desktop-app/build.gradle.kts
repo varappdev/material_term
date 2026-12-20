@@ -56,6 +56,8 @@ compose.desktop {
         if (System.getProperty("os.name").startsWith("Mac")) jvmArgs("-XstartOnFirstThread")
 
         nativeDistributions {
+            // The scripts for the shells have to be files.
+            appResourcesRootDir = layout.projectDirectory.dir("resources")
             targetFormats(TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.Dmg, TargetFormat.Msi)
             packageName = "material-term"
             packageVersion = "1.0.0"

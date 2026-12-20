@@ -93,6 +93,14 @@ Ligatures show if the font has them, except across two colours and under the cur
 
 They are made with Material 3 Expressive, which is why the project uses an alpha version of Compose.
 
+## Shell integration
+
+bash, zsh, fish and PowerShell get a small script from `desktop-app/resources` when the terminal starts them, along
+with your own configuration. Nothing needs to be installed or changed for that. The cursor then returns to the one in
+the settings at every prompt, whatever the last program has left behind, and the progress bar of a program that
+crashed goes away. In vi mode fish chooses the shape by itself, and this makes it blink if the settings say so. Your
+own `fish_cursor_insert` and the like come first.
+
 ## Using it in another app
 
 `TerminalConnection` is all that a backend has to implement: read, write, resize and close. If its programs run on
@@ -137,6 +145,9 @@ For Android:
 - Whether ❤ or ⚡ shows as text or as an emoji is up to the fonts, because Skia ignores what the program asks for.
 - In the keyboard protocol of kitty: keys from F13 on, media keys, and the number pad as such without Num Lock. Keys
   that Compose has no name for, such as ß, count as another key with Shift if that types something unrelated.
+- The shell integration doesn't reach shells that other shells start, through SSH for example, nor bash as a login
+  shell, which it is on macOS. There the progress bar of a program that crashed stays. In fish's vi mode, a change to
+  the blinking only shows in a new window.
 - Tabs and search.
 
 `tools/generate-width-table.py` writes the tables of character widths and of what forms one
