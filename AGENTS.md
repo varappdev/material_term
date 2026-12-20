@@ -27,6 +27,9 @@ Bytes from a `TerminalConnection` → `VtParser` → `Emulator` → `Screen` →
 - **Ligatures** must not cross colours or the cursor. Skia only separates shaping for a different font or baseline,
   and not for other colours, spacing or font features, hence the tiny `ODD_SHIFT`.
 - **Nerd Font icons** are two cells wide although programs count one. They use the next cell if it is blank.
+- **Images**: each `Screen` has a `Graphics`, which answers the commands of kitty's graphics protocol. A placement is
+  anchored to a line number, so it scrolls by itself while the history grows. Everything else that renumbers or moves
+  rows has to tell `Graphics`. The emulator unpacks and decodes images itself, because it has to reply how that went.
 - **Cursor**: ncurses sends `CSI ? 12 l` whenever it shows the cursor, so that returns to the user's blinking setting
   instead of turning it off.
 
@@ -45,7 +48,7 @@ It is an alpha on purpose, for Material 3 Expressive.
 ```
 
 Done means that this passes without compiler warnings, and that you have looked at a screenshot if anything visible
-changed. Escape sequences go in `EmulatorTest`, input and pixels in `TerminalTest`.
+changed. Escape sequences go in `EmulatorTest`, those for images in `GraphicsTest`, input and pixels in `TerminalTest`.
 
 ### Screenshots
 

@@ -321,7 +321,7 @@ class EmulatorTest {
     @Test
     fun tellsAboutPixelsAndPointerShape() {
         val terminal = terminal(columns = 10, rows = 4)
-        terminal.setCellSize(9, 20)
+        terminal.resize(TerminalSize(10, 4, 9, 20))
         terminal.feed("$ESC[14t$ESC[16t$ESC[?1003h$ESC[?1016h$ESC[?1016\$p$ESC]22;pointer$ESC\\")
         assertEquals(listOf("$ESC[4;80;90t", "$ESC[6;20;9t", "$ESC[?1016;1\$y"), replies)
         assertTrue(terminal.frame().isMouseTrackedInPixels)

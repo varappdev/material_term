@@ -3,6 +3,7 @@ kotlin = "2.5.0"
 compose = "1.14.0-alpha01"
 coroutines = "1.11.0"
 pty4j = "0.14.0"
+jna = "5.19.1"
 lwjgl = "3.4.3"
 
 [libraries]
@@ -12,6 +13,7 @@ compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", v
 compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "compose" }
 compose-ui-test = { module = "org.jetbrains.compose.ui:ui-test", version.ref = "compose" }
 pty4j = { module = "org.jetbrains.pty4j:pty4j", version.ref = "pty4j" }
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 lwjgl-core = { module = "org.lwjgl:lwjgl", version.ref = "lwjgl" }
 lwjgl-sdl = { module = "org.lwjgl:lwjgl-sdl", version.ref = "lwjgl" }
 

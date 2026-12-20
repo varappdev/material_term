@@ -86,8 +86,10 @@ fun Terminal(
     onOpenLink: (String) -> Unit = LocalUriHandler.current::openUri,
 ) {
     val frame = remember(session) { mutableStateOf(session.frames.value) }
+    val images = remember(session) { ImageBitmaps() }
     LaunchedEffect(session) {
         session.frames.collect { latest ->
+            images.load(latest.images)
             // Waits for the display, so that the session makes as many frames as it can show.
             withFrameNanos { frame.value = latest }
             session.frameShown()
@@ -98,7 +100,7 @@ fun Terminal(
     val metrics = remember(measurer, density, fontFamily, fontSize) {
         CellMetrics(measurer, TextStyle(fontFamily = fontFamily, fontSize = fontSize), density)
     }
-    val renderer = remember(measurer, metrics) { TerminalRenderer(measurer, metrics) }
+    val renderer = remember(measurer, metrics, images) { TerminalRenderer(measurer, metrics, images) }
 
     var selection by remember(session) { mutableStateOf<TerminalSelection?>(null) }
     var isInputFocused by remember { mutableStateOf(false) }
@@ -123,7 +125,6 @@ fun Terminal(
     val clipboard = LocalClipboardManager.current
 
     LaunchedEffect(session, clipboard) { session.copiedTexts.collect { clipboard.setText(AnnotatedString(it)) } }
-    LaunchedEffect(session, metrics) { session.setCellSize(metrics.width.toInt(), metrics.height.toInt()) }
     LaunchedEffect(session, metrics, size) { metrics.terminalSize(size)?.let(session::resize) }
     LaunchedEffect(session, isFocused) { session.focusChanged(isFocused) }
     LaunchedEffect(session) {

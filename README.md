@@ -39,6 +39,10 @@ of Compose may need changes there.
 Programs can copy to the clipboard with OSC 52, also through SSH, but not read it. They get all buttons and both
 directions of the wheel if they ask for the mouse.
 
+Programs can show images with the [graphics protocol of kitty](https://sw.kovidgoyal.net/kitty/graphics-protocol/),
+including animations, Unicode placeholders and relative placements. `kitten icat picture.png` is a way to try it.
+They can't read images back. Images in shared memory only work on Linux, and files anywhere.
+
 ## Settings
 
 Theme, font and its size, cursor, length of the history, and the bell. Ctrl+, opens them, and so does the gear in
@@ -52,7 +56,9 @@ They are made with Material 3 Expressive, which is why the project uses an alpha
 
 ## Using it in another app
 
-`TerminalConnection` is all that a backend has to implement: read, write, resize and close.
+`TerminalConnection` is all that a backend has to implement: read, write, resize and close. If its programs run on
+the same computer, `readImage` lets them leave images in files instead of sending them. Images may take 320 MB for
+each of the two screens, so choose a smaller `maxImageBytes` for `TerminalSession` where memory is short.
 
 ```kotlin
 val session = TerminalSession(scope, connector = { size -> MyConnection(size) })
@@ -73,7 +79,7 @@ For Android:
 
 - Characters of several code points with a width of their own, such as flags, skin tones and families. They
   show as their parts, which is also how most programs count them.
-- Images, and the keyboard protocol of kitty.
+- The keyboard protocol of kitty.
 - Tabs and search.
 
 `tools/generate-width-table.py` writes the table of character widths again for a newer Unicode.

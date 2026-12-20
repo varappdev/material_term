@@ -1,6 +1,8 @@
 package dev.varapp.materialterm.core
 
 import kotlin.io.encoding.Base64
+import kotlin.time.Duration
+import kotlin.time.TimeSource
 
 /**
  * Applies the output of a program to the screen. It is an xterm without its rarer features, so programs
@@ -11,6 +13,8 @@ internal class Emulator(
     palette: TerminalPalette,
     maxHistory: Int,
     private val listener: Listener,
+    maxImageBytes: Long = DEFAULT_MAX_IMAGE_BYTES,
+    timeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
 ) : VtHandler {
     interface Listener {
         fun reply(text: String)
@@ -22,6 +26,9 @@ internal class Emulator(
 
         /** The program has started an update, or finished it. */
         fun synchronizedUpdateChanged(active: Boolean)
+
+        /** See [TerminalConnection.readImage]. */
+        fun readImage(location: ImageLocation, name: String, offset: Long, maxLength: Int): ByteArray? = null
     }
 
     private class SavedCursor(
@@ -30,13 +37,20 @@ internal class Emulator(
         val underlineColor: TerminalColor,
         val originMode: Boolean,
         val wrapPending: Boolean,
-        val graphics: BooleanArray,
+        val lineDrawing: BooleanArray,
         val charset: Int,
     )
 
     private val parser = VtParser(this)
-    private val mainScreen = Screen(size, maxHistory)
-    private val alternateScreen = Screen(size, 0)
+    private val graphicsHost = object : Graphics.Host {
+        override val maxImageBytes = maxImageBytes
+        override val timeSource = timeSource
+        override fun reply(text: String) = listener.reply(text)
+        override fun readImage(location: ImageLocation, name: String, offset: Long, maxLength: Int) =
+            listener.readImage(location, name, offset, maxLength)
+    }
+    private val mainScreen = Screen(size, maxHistory, Graphics(graphicsHost))
+    private val alternateScreen = Screen(size, 0, Graphics(graphicsHost))
     private var screen = mainScreen
     private var savedMain: SavedCursor? = null
     private var savedAlternate: SavedCursor? = null
@@ -71,7 +85,7 @@ internal class Emulator(
     private var tabStops = defaultTabStops(size.columns)
 
     /** Whether G0 and G1 are the line drawing characters of DEC instead of ASCII. */
-    private var graphics = BooleanArray(2)
+    private var lineDrawing = BooleanArray(2)
     private var charset = 0
     private var lastPrinted = 0
 
@@ -87,8 +101,6 @@ internal class Emulator(
     private var sgrMouse = false
     private var pixelMouse = false
     private var pointerShape: PointerShape? = null
-    private var pixelsPerColumn = 0
-    private var pixelsPerRow = 0
     private var alternateScroll = true
 
     var newLineMode = false
@@ -121,9 +133,10 @@ internal class Emulator(
         // The history may have dropped the rows that were in view.
         val topLine = viewLine?.coerceAtLeast(screen.firstLine) ?: screenLine
         val cursorRow = screenLine + row - topLine
+        val lines = List(rows) { screen.line(topLine + it) }
         return TerminalFrame(
             size = size,
-            lines = List(rows) { screen.line(topLine + it) },
+            lines = lines,
             topLine = topLine,
             firstLine = screen.firstLine,
             screenLine = screenLine,
@@ -132,6 +145,7 @@ internal class Emulator(
             } else {
                 null
             },
+            images = screen.graphics.visible(topLine, site(), lines, ImageColors(palette, reversed)),
             palette = palette,
             isReversed = reversed,
             isAlternateScreen = screen === alternateScreen,
@@ -151,11 +165,6 @@ internal class Emulator(
     }
 
     private val isCursorBlinking get() = cursorBlinking ?: defaultCursor.blinking
-
-    fun setCellSize(width: Int, height: Int) {
-        pixelsPerColumn = width
-        pixelsPerRow = height
-    }
 
     fun endSynchronizedUpdate() {
         synchronizedUpdate = false
@@ -194,6 +203,12 @@ internal class Emulator(
 
     fun resize(newSize: TerminalSize) {
         if (newSize == size) return
+        if (newSize.columns == columns && newSize.rows == rows) {
+            size = newSize
+            mainScreen.size = newSize
+            alternateScreen.size = newSize
+            return
+        }
         val cursor = CellPosition(row, column)
         val newCursor = if (screen === mainScreen) {
             alternateScreen.resizeWithoutReflow(newSize, CellPosition(0, 0))
@@ -202,7 +217,7 @@ internal class Emulator(
             // The cursor of the main screen was saved on the way here.
             val saved = savedMain
             val position = mainScreen.resize(newSize, saved?.position ?: CellPosition(0, 0))
-            savedMain = saved?.run { SavedCursor(position, style, underlineColor, originMode, false, graphics, charset) }
+            savedMain = saved?.run { SavedCursor(position, style, underlineColor, originMode, false, lineDrawing, charset) }
             alternateScreen.resizeWithoutReflow(newSize, cursor)
         }
         size = newSize
@@ -215,10 +230,33 @@ internal class Emulator(
         viewLine = null
     }
 
+    // Images
+
+    private fun site() = Graphics.Site(screen.screenLine, screen.firstLine, row, column, size)
+
+    override fun apc(bytes: ByteArray, length: Int) {
+        if (length == 0 || bytes[0] != 'G'.code.toByte()) return
+        val extent = screen.graphics.execute(bytes, 1, length, site()) ?: return
+        // To the last row of the image, right behind it.
+        repeat(extent.rows - 1) { index() }
+        column += extent.columns
+        if (column >= columns) {
+            column = 0
+            index()
+        }
+        wrapPending = false
+    }
+
+    /** Goes on with animations. Returns whether that changed anything. */
+    fun animate(): Boolean = screen.graphics.animate()
+
+    /** When to call [animate] again, or null if nothing moves. */
+    fun untilNextImage(): Duration? = screen.graphics.untilNextFrame()
+
     // Text
 
     override fun print(codePoint: Int) {
-        val character = if (graphics[charset] && codePoint in 0x60..0x7E) DEC_GRAPHICS[codePoint - 0x60].code else codePoint
+        val character = if (lineDrawing[charset] && codePoint in 0x60..0x7E) DEC_GRAPHICS[codePoint - 0x60].code else codePoint
         val width = cellWidth(character)
         if (width == 0) {
             val target = if (wrapPending) column else column - 1
@@ -329,8 +367,8 @@ internal class Emulator(
                 'M' -> reverseIndex()
                 'c' -> reset()
             }
-            '(' -> graphics[0] = final == '0'
-            ')' -> graphics[1] = final == '0'
+            '(' -> lineDrawing[0] = final == '0'
+            ')' -> lineDrawing[1] = final == '0'
             '#' -> if (final == '8') {
                 for (row in 0 until rows) {
                     screen[row].wrapped = false
@@ -345,7 +383,7 @@ internal class Emulator(
 
     private fun saveCursor() {
         val saved = SavedCursor(
-            CellPosition(row, column), style, underlineColor, originMode, wrapPending, graphics.copyOf(), charset,
+            CellPosition(row, column), style, underlineColor, originMode, wrapPending, lineDrawing.copyOf(), charset,
         )
         if (screen === mainScreen) savedMain = saved else savedAlternate = saved
     }
@@ -355,7 +393,7 @@ internal class Emulator(
         style = saved?.style ?: CellStyle.Default
         underlineColor = saved?.underlineColor ?: TerminalColor.Default
         originMode = saved?.originMode ?: false
-        graphics = saved?.graphics?.copyOf() ?: BooleanArray(2)
+        lineDrawing = saved?.lineDrawing?.copyOf() ?: BooleanArray(2)
         charset = saved?.charset ?: 0
         moveTo(saved?.position?.row ?: 0, saved?.position?.column ?: 0)
         wrapPending = saved?.wrapPending ?: false
@@ -365,6 +403,8 @@ internal class Emulator(
         switchScreen(alternate = false)
         mainScreen.clear(CellStyle.Default)
         mainScreen.clearHistory()
+        mainScreen.graphics.clear()
+        alternateScreen.graphics.clear()
         savedMain = null
         savedAlternate = null
         softReset()
@@ -396,7 +436,7 @@ internal class Emulator(
         insertMode = false
         applicationCursor = false
         cursorVisible = true
-        graphics = BooleanArray(2)
+        lineDrawing = BooleanArray(2)
         charset = 0
     }
 
@@ -476,7 +516,7 @@ internal class Emulator(
             'J' -> eraseInDisplay(parameters.get(0))
             'K' -> eraseInLine(parameters.get(0))
             'L' -> if (row in top..bottom) {
-                screen.scrollDown(row, bottom, count, style)
+                screen.scrollDown(row, bottom, count, style, moveImages = false)
                 moveTo(row, 0)
             }
             'M' -> if (row in top..bottom) {
@@ -522,8 +562,8 @@ internal class Emulator(
             }
             's' -> saveCursor()
             't' -> when (parameters.get(0)) {
-                14 -> if (pixelsPerRow > 0) listener.reply("\u001B[4;${rows * pixelsPerRow};${columns * pixelsPerColumn}t")
-                16 -> if (pixelsPerRow > 0) listener.reply("\u001B[6;$pixelsPerRow;${pixelsPerColumn}t")
+                14 -> if (size.hasPixels) listener.reply("\u001B[4;${rows * size.cellHeight};${columns * size.cellWidth}t")
+                16 -> if (size.hasPixels) listener.reply("\u001B[6;${size.cellHeight};${size.cellWidth}t")
                 18 -> listener.reply("\u001B[8;$rows;${columns}t")
             }
             'u' -> restoreCursor()
@@ -558,7 +598,10 @@ internal class Emulator(
                 for (above in 0 until row) screen[above].clear(style)
                 eraseInLine(1)
             }
-            2 -> screen.clear(style)
+            2 -> {
+                screen.clear(style)
+                screen.graphics.clearScreen(site())
+            }
             3 -> {
                 screen.clearHistory()
                 viewLine = null
@@ -651,7 +694,10 @@ internal class Emulator(
             12 -> cursorBlinking = if (on) true else null
             25 -> cursorVisible = on
             47, 1047 -> {
-                if (!on && mode == 1047 && screen === alternateScreen) alternateScreen.clear(CellStyle.Default)
+                if (!on && mode == 1047 && screen === alternateScreen) {
+                    alternateScreen.clear(CellStyle.Default)
+                    alternateScreen.graphics.clear()
+                }
                 switchScreen(on)
             }
             1000 -> mouseTracking = if (on) MouseTracking.Clicks else MouseTracking.Off
@@ -663,6 +709,7 @@ internal class Emulator(
             1016 -> pixelMouse = on
             1048 -> if (on) saveCursor() else restoreCursor()
             1049 -> if (on != (screen === alternateScreen)) {
+                alternateScreen.graphics.clear()
                 if (on) {
                     saveCursor()
                     switchScreen(true)

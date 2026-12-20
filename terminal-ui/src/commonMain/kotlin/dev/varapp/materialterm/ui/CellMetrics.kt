@@ -51,7 +51,12 @@ internal class CellMetrics(private val measurer: TextMeasurer, private val plain
 
     fun terminalSize(size: IntSize): TerminalSize? {
         if (size.width <= 0 || size.height <= 0) return null
-        return TerminalSize((size.width / width).toInt().coerceAtLeast(1), (size.height / height).toInt().coerceAtLeast(1))
+        return TerminalSize(
+            (size.width / width).toInt().coerceAtLeast(1),
+            (size.height / height).toInt().coerceAtLeast(1),
+            width.toInt(),
+            height.toInt(),
+        )
     }
 
     fun rowAt(position: Offset, rows: Int): Int = (position.y / height).toInt().coerceIn(0, rows - 1)

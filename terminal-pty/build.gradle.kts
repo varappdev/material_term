@@ -18,5 +18,6 @@ java {
 dependencies {
     api(project(":terminal-core"))
     implementation(libs.pty4j)
+    implementation(libs.jna)
     testImplementation(kotlin("test"))
 }

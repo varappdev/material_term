@@ -2,7 +2,7 @@ package dev.varapp.materialterm.pty
 
 import com.pty4j.PtyProcess
 import com.pty4j.PtyProcessBuilder
-import com.pty4j.WinSize
+import dev.varapp.materialterm.core.ImageLocation
 import dev.varapp.materialterm.core.TerminalConnection
 import dev.varapp.materialterm.core.TerminalConnector
 import dev.varapp.materialterm.core.TerminalSize
@@ -37,6 +37,7 @@ class PtyConnector(
         .setInitialColumns(size.columns)
         .setInitialRows(size.rows)
         .start()
+        .apply { resize(size) }
 
     /**
      * pty4j sets the size right after the program has started, which may be too late. On Unix a shell can do it
@@ -88,8 +89,11 @@ private class PtyConnection(private val process: PtyProcess) : TerminalConnectio
     }
 
     override suspend fun resize(size: TerminalSize) = withContext(Dispatchers.IO) {
-        if (process.isAlive) process.winSize = WinSize(size.columns, size.rows)
+        if (process.isAlive) process.resize(size)
     }
+
+    override fun readImage(location: ImageLocation, name: String, offset: Long, maxLength: Int): ByteArray? =
+        ImageFiles.read(location, name, offset, maxLength)
 
     override fun close() {
         process.destroy()

@@ -48,6 +48,9 @@ internal interface VtHandler {
     fun csi(prefix: Char?, parameters: CsiParameters, intermediate: Char?, final: Char)
     fun osc(text: String)
     fun dcs(text: String)
+
+    /** The first [length] of [bytes]. They are only valid during the call. */
+    fun apc(bytes: ByteArray, length: Int)
 }
 
 /**
@@ -55,7 +58,8 @@ internal interface VtHandler {
  * https://vt100.net/emu/dec_ansi_parser, except that it works on code points instead of bytes.
  */
 internal class VtParser(private val handler: VtHandler) {
-    private enum class State { Ground, Escape, Csi, CsiIgnore, Osc, Dcs, IgnoredString }
+    /** Those from [Osc] on contain a string. */
+    private enum class State { Ground, Escape, Csi, CsiIgnore, Osc, Dcs, Apc, IgnoredString }
 
     private var state = State.Ground
     private var prefix: Char? = null
@@ -65,12 +69,49 @@ internal class VtParser(private val handler: VtHandler) {
     /** What the current OSC or DCS contains. */
     private val string = StringBuilder()
 
+    /** What the current APC contains. Those are for images, so they are large and not text. */
+    private var data = ByteArray(8 * 1024)
+    private var dataSize = 0
+
     private var codePoint = 0
     private var remainingBytes = 0
     private var smallest = 0
 
     fun feed(bytes: ByteArray, length: Int = bytes.size) {
-        for (index in 0 until length) decode(bytes[index].toInt() and 0xFF)
+        var index = 0
+        while (index < length) {
+            while (state == State.Apc && index < length) {
+                index = addData(bytes, index, length)
+                if (index < length) decode(bytes[index++].toInt() and 0xFF)
+            }
+            index = decode(bytes, index, length)
+        }
+    }
+
+    /** Stops where an APC begins. Returns where that is. */
+    private fun decode(bytes: ByteArray, start: Int, length: Int): Int {
+        for (index in start until length) {
+            val byte = bytes[index].toInt() and 0xFF
+            decode(byte)
+            // An APC starts with this. Looking at the state after every byte costs a tenth of the speed.
+            if (byte == '_'.code && state == State.Apc) return index + 1
+        }
+        return length
+    }
+
+    /** Takes everything until the next control character at once. Returns where that is. */
+    private fun addData(bytes: ByteArray, start: Int, length: Int): Int {
+        var end = start
+        while (end < length && bytes[end] >= 0x20) end++
+        val size = dataSize + end - start
+        if (size > MAX_STRING) {
+            state = State.IgnoredString
+            return end
+        }
+        if (size > data.size) data = data.copyOf(maxOf(size, data.size * 2))
+        bytes.copyInto(data, dataSize, start, end)
+        dataSize = size
+        return end
     }
 
     private fun decode(byte: Int) {
@@ -106,7 +147,7 @@ internal class VtParser(private val handler: VtHandler) {
         when (code) {
             0x1B -> {
                 // It may be the start of the ESC \ that ends the string.
-                if (state == State.Osc || state == State.Dcs) finishString()
+                if (state >= State.Osc) finishString()
                 enter(State.Escape)
                 return
             }
@@ -131,7 +172,11 @@ internal class VtParser(private val handler: VtHandler) {
                 code >= 0x20 -> addToString(code)
             }
             State.Dcs -> addToString(code)
-            State.IgnoredString -> if (code == BEL) state = State.Ground
+            // The contents of an APC don't get here.
+            State.Apc, State.IgnoredString -> if (code == BEL) {
+                finishString()
+                state = State.Ground
+            }
         }
     }
 
@@ -156,7 +201,11 @@ internal class VtParser(private val handler: VtHandler) {
                 string.clear()
                 state = State.Dcs
             }
-            intermediate == null && code.toChar() in "X^_" -> state = State.IgnoredString
+            intermediate == null && code == '_'.code -> {
+                dataSize = 0
+                state = State.Apc
+            }
+            intermediate == null && code.toChar() in "X^" -> state = State.IgnoredString
             else -> {
                 state = State.Ground
                 handler.escape(intermediate, code.toChar())
@@ -191,14 +240,19 @@ internal class VtParser(private val handler: VtHandler) {
     private fun finishString() {
         val text = string.toString()
         string.clear()
-        if (state == State.Osc) handler.osc(text) else handler.dcs(text)
+        when (state) {
+            State.Osc -> handler.osc(text)
+            State.Dcs -> handler.dcs(text)
+            State.Apc -> handler.apc(data, dataSize)
+            else -> {}
+        }
     }
 
     private companion object {
         const val BEL = 0x07
         const val REPLACEMENT = 0xFFFD
 
-        /** Has to be enough for what programs copy to the clipboard. */
+        /** Has to be enough for what programs copy to the clipboard, and for images that they send in one piece. */
         const val MAX_STRING = 8 * 1024 * 1024
     }
 }

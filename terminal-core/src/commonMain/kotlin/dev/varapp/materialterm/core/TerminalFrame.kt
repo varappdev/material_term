@@ -1,9 +1,17 @@
 package dev.varapp.materialterm.core
 
-data class TerminalSize(val columns: Int, val rows: Int) {
+/** The size of a terminal in cells, and that of a cell in pixels. The latter is 0 if it isn't known. */
+data class TerminalSize(val columns: Int, val rows: Int, val cellWidth: Int = 0, val cellHeight: Int = 0) {
     init {
         require(columns > 0 && rows > 0) { "A terminal needs at least one cell, got $columns×$rows" }
+        require(cellWidth >= 0 && cellHeight >= 0) { "A cell can't have $cellWidth×$cellHeight pixels" }
     }
+
+    internal val hasPixels: Boolean get() = cellWidth > 0 && cellHeight > 0
+
+    // Images need a size even if nobody has told it.
+    internal val pixelsPerColumn: Int get() = if (hasPixels) cellWidth else 10
+    internal val pixelsPerRow: Int get() = if (hasPixels) cellHeight else 20
 }
 
 enum class CursorShape { Block, Underline, Bar }
@@ -53,6 +61,8 @@ class TerminalFrame internal constructor(
     val screenLine: Long,
     /** Null if it is hidden or scrolled out of view. */
     val cursor: TerminalCursor?,
+    /** The images in view. Each covers those before it. */
+    val images: List<ImagePlacement>,
     val palette: TerminalPalette,
     /** The default foreground and background are swapped. */
     val isReversed: Boolean,

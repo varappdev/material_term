@@ -3,7 +3,7 @@ package dev.varapp.materialterm.core
 internal data class CellPosition(val row: Int, val column: Int)
 
 /** The rows of the main or the alternate screen, and those that have scrolled off its top. */
-internal class Screen(var size: TerminalSize, maxHistory: Int) {
+internal class Screen(var size: TerminalSize, maxHistory: Int, val graphics: Graphics) {
     private var lines = Array(size.rows) { MutableLine(size.columns) }
     private val history = ArrayDeque<TerminalLine>()
 
@@ -32,8 +32,12 @@ internal class Screen(var size: TerminalSize, maxHistory: Int) {
         }
     }
 
-    /** Moves the rows from [top] to [bottom] up. What leaves the top of the screen goes to the history. */
+    /**
+     * Moves the rows from [top] to [bottom] up. What leaves the top of the screen goes to the history. Without [keep]
+     * it doesn't, and images stay where they are.
+     */
     fun scrollUp(top: Int, bottom: Int, count: Int, style: CellStyle, keep: Boolean = true) {
+        val before = screenLine
         repeat(count.coerceAtMost(bottom - top + 1)) {
             val line = lines[top]
             if (keep && top == 0) addToHistory(line.snapshot())
@@ -41,14 +45,18 @@ internal class Screen(var size: TerminalSize, maxHistory: Int) {
             lines[bottom] = line
             line.clear(style)
         }
+        if (keep && !graphics.isEmpty) graphics.scrolled(top, bottom, -count.coerceAtMost(bottom - top + 1), before, screenLine, size)
     }
 
-    fun scrollDown(top: Int, bottom: Int, count: Int, style: CellStyle) {
+    fun scrollDown(top: Int, bottom: Int, count: Int, style: CellStyle, moveImages: Boolean = true) {
         repeat(count.coerceAtMost(bottom - top + 1)) {
             val line = lines[bottom]
             lines.copyInto(lines, top + 1, top, bottom)
             lines[top] = line
             line.clear(style)
+        }
+        if (moveImages && !graphics.isEmpty) {
+            graphics.scrolled(top, bottom, count.coerceAtMost(bottom - top + 1), screenLine, screenLine, size)
         }
     }
 
@@ -80,6 +88,7 @@ internal class Screen(var size: TerminalSize, maxHistory: Int) {
             old.getOrNull(row + hidden)?.apply { resize(newSize.columns) } ?: MutableLine(newSize.columns)
         }
         size = newSize
+        graphics.moveAnchors { line, column -> line - hidden to column }
         return CellPosition(cursor.row - hidden, cursor.column.coerceAtMost(newSize.columns - 1))
     }
 
@@ -89,6 +98,13 @@ internal class Screen(var size: TerminalSize, maxHistory: Int) {
         val hadSpaceBelow = used < size.rows
         val old = history + lines.take(used).map { it.snapshot() }
         val oldCursorLine = history.size + cursor.row
+        val oldFirstLine = firstLine
+        val newPositions = HashMap<Pair<Long, Int>, Pair<Int, Int>>()
+        graphics.moveAnchors { line, column ->
+            newPositions[line to column] = 0 to 0
+            line to column
+        }
+        val imageColumns = newPositions.keys.groupBy({ it.first }, { it.second })
 
         val reflow = Reflow(newSize.columns)
         var newScreenLine = 0
@@ -96,6 +112,12 @@ internal class Screen(var size: TerminalSize, maxHistory: Int) {
         for ((index, line) in old.withIndex()) {
             if (index == history.size) newScreenLine = reflow.position(0).row
             if (index == oldCursorLine) newCursor = reflow.position(cursor.column)
+            for (column in imageColumns[oldFirstLine + index].orEmpty()) {
+                // Text in front of an image moves it, and empty space doesn't.
+                val offset = column.coerceAtMost(line.length)
+                val position = reflow.position(offset)
+                newPositions[oldFirstLine + index to column] = position.row to position.column + column - offset
+            }
             reflow.add(line, next = old.getOrNull(index + 1))
         }
         reflow.finish()
@@ -114,6 +136,15 @@ internal class Screen(var size: TerminalSize, maxHistory: Int) {
             MutableLine(newSize.columns).apply { rows.getOrNull(start + row)?.let(::load) }
         }
         size = newSize
+        graphics.moveAnchors { line, column ->
+            val index = line - oldFirstLine
+            val newFirstLine = screenLine - start
+            when {
+                index < 0 -> newFirstLine + index to column
+                index >= old.size -> newFirstLine + rows.size + index - old.size to column
+                else -> newPositions.getValue(line to column).let { (row, newColumn) -> newFirstLine + row to newColumn }
+            }
+        }
         return CellPosition(newCursor.row - start, newCursor.column.coerceAtMost(newSize.columns - 1))
     }
 }

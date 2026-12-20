@@ -38,6 +38,8 @@ import dev.varapp.materialterm.core.TerminalFrame
 import dev.varapp.materialterm.core.TerminalPalette
 import dev.varapp.materialterm.core.TerminalSession
 import dev.varapp.materialterm.core.TerminalSize
+import kotlin.io.encoding.Base64
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -277,5 +279,34 @@ class TerminalTest {
             assertEquals(color(palette.background), pixels[x, (cellHeight * 2.75f).toInt()], "half block at $x")
         }
         assertEquals(color(palette.background), pixels[399, 199])
+    }
+
+    @Test
+    fun paintsImagesBelowAndAboveText() = terminalTest {
+        fun image(red: Int, green: Int, blue: Int, alpha: Int, keys: String): String {
+            val data = Base64.encode(byteArrayOf(red.toByte(), green.toByte(), blue.toByte(), alpha.toByte()))
+            return "\u001B_Ga=T,s=1,v=1,c=2,r=1,C=1,$keys;$data\u001B\\"
+        }
+        // A background hides only the lowest, text is above the middle one, and the last one covers everything.
+        show(
+            "\u001B[?25l" + image(255, 0, 0, 255, "z=-2000000000") + "\u001B[44m \u001B[m  " +
+                image(255, 0, 0, 255, "z=-1") + "█  " + image(255, 0, 0, 255, "") + "█  " +
+                image(255, 255, 255, 128, "z=-1") + "\r\nend",
+            "end",
+        )
+        var pixels = terminal.captureToImage().toPixelMap()
+        fun at(column: Int) = pixels[((column + 0.5f) * cellWidth).toInt(), (cellHeight / 2).toInt()]
+        fun color(rgb: Int) = Color(0xFF000000.toInt() or rgb)
+        val palette = TerminalPalette.Dark
+        val expected = listOf(palette.indexed[4], 0xFF0000, palette.background, palette.foreground, 0xFF0000, palette.background, 0xFF0000, 0xFF0000)
+        // Images are prepared on another thread, and the frame waits for them.
+        waitUntil {
+            pixels = terminal.captureToImage().toPixelMap()
+            at(1) == Color.Red
+        }
+        assertEquals(expected.map(::color), (0..7).map(::at))
+        // Half white, in the order of the channels that BMP has, and with an alpha that isn't multiplied yet.
+        val background = color(palette.background)
+        assertTrue(abs(at(9).red - (1 + background.red) / 2) < 0.02f && abs(at(9).blue - (1 + background.blue) / 2) < 0.02f, "${at(9)}")
     }
 }

@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -21,8 +22,12 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import dev.varapp.materialterm.core.CellStyle
 import dev.varapp.materialterm.core.CursorShape
+import dev.varapp.materialterm.core.IMAGE_PLACEHOLDER
+import dev.varapp.materialterm.core.ImageLayer
 import dev.varapp.materialterm.core.TerminalColor
 import dev.varapp.materialterm.core.TerminalFrame
 import dev.varapp.materialterm.core.TerminalLine
@@ -31,7 +36,11 @@ import dev.varapp.materialterm.core.TerminalSelection
 import dev.varapp.materialterm.core.UnderlineStyle
 
 /** Draws frames. Keeps what it has prepared for the rows in view, since most of them are in the next frame too. */
-internal class TerminalRenderer(private val measurer: TextMeasurer, private val metrics: CellMetrics) {
+internal class TerminalRenderer(
+    private val measurer: TextMeasurer,
+    private val metrics: CellMetrics,
+    private val images: ImageBitmaps,
+) {
     private class Row(val backgrounds: Vertices?, val text: List<TextSegment>, val blocks: Vertices?)
 
     private var rows = HashMap<TerminalLine, Row>()
@@ -54,6 +63,7 @@ internal class TerminalRenderer(private val measurer: TextMeasurer, private val 
         }
         val colors = CellColors(frame.palette, frame.isReversed)
         drawRect(colors.defaultBackground)
+        drawImages(frame, ImageLayer.BelowBackground)
 
         val visible = HashMap<TerminalLine, Row>()
         for ((row, line) in frame.lines.withIndex()) {
@@ -64,6 +74,11 @@ internal class TerminalRenderer(private val measurer: TextMeasurer, private val 
             selection?.columnsIn(frame.topLine + row, frame.size.columns)?.takeIf { !it.isEmpty() }?.let { selected ->
                 drawCells(selected.first, selected.last + 1, y, colors.selection)
             }
+        }
+        drawImages(frame, ImageLayer.BelowText)
+        for ((row, line) in frame.lines.withIndex()) {
+            val y = row * metrics.height
+            val prepared = visible.getValue(line)
             val text = frame.cursor?.takeIf { it.row == row }?.let { splitAt(it.column, line, colors) } ?: prepared.text
             for (segment in text) drawSegment(segment, y)
             drawMesh(prepared.blocks, y)
@@ -75,8 +90,39 @@ internal class TerminalRenderer(private val measurer: TextMeasurer, private val 
             val color = colors.foreground(frame.lines[row].styleAt(from))
             drawUnderline(UnderlineStyle.Single, from * metrics.width, to * metrics.width, row * metrics.height, color)
         }
+        drawImages(frame, ImageLayer.AboveText)
         if (showCursor) drawCursor(frame, isFocused, colors)
         drawScrollbar(frame, colors)
+    }
+
+    private fun DrawScope.drawImages(frame: TerminalFrame, layer: ImageLayer) {
+        for (placement in frame.images) {
+            if (placement.layer != layer) continue
+            val bitmap = images[placement.image] ?: continue
+            val source = placement.source
+            val target = placement.target
+            val cells = placement.cells
+            val quality = when {
+                target.width < source.width || target.height < source.height -> FilterQuality.Medium
+                target.width == source.width && target.height == source.height -> FilterQuality.None
+                else -> FilterQuality.Low
+            }
+            clipRect(
+                cells.fromColumn * metrics.width,
+                cells.fromRow * metrics.height,
+                cells.toColumn * metrics.width,
+                cells.toRow * metrics.height,
+            ) {
+                drawImage(
+                    bitmap,
+                    srcOffset = IntOffset(source.x, source.y),
+                    srcSize = IntSize(source.width, source.height),
+                    dstOffset = IntOffset(target.x, target.y),
+                    dstSize = IntSize(target.width, target.height),
+                    filterQuality = quality,
+                )
+            }
+        }
     }
 
     private fun DrawScope.drawCells(from: Int, to: Int, y: Float, color: Color) =
@@ -141,7 +187,7 @@ internal class TerminalRenderer(private val measurer: TextMeasurer, private val 
             val width = line.widthAt(column)
             when {
                 line.isWideTail(column) -> finish(column + 1)
-                character.isEmpty() || style.hidden || codePoint in BLOCK_ELEMENTS -> text.append(' ')
+                character.isEmpty() || style.hidden || codePoint in BLOCK_ELEMENTS || codePoint == IMAGE_PLACEHOLDER -> text.append(' ')
                 width == 1 && codePoint !in SEPARATORS && metrics.fitsCell(codePoint, character) -> {
                     val last = spans.lastOrNull()
                     var span = spanStyle(style, colors.foreground(style), isOdd)
@@ -327,7 +373,7 @@ internal class TerminalRenderer(private val measurer: TextMeasurer, private val 
                 drawRect(colors.cursor, topLeft, size)
                 val character = line.textAt(column)
                 val style = line.styleAt(column)
-                if (character.isNotBlank() && !style.hidden) {
+                if (character.isNotBlank() && !style.hidden && line.codePointAt(column) != IMAGE_PLACEHOLDER) {
                     val segment = layOutCharacter(character, column, line.widthAt(column), style, colors.defaultBackground)
                     drawSegment(segment, topLeft.y)
                 }

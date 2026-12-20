@@ -1,5 +1,6 @@
 package dev.varapp.materialterm.core
 
+import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -49,11 +50,16 @@ class TerminalSession(
     /** How many rows to remember after they have left the screen. */
     maxHistory: Int = 10_000,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    /** How much memory images may take. The main and the alternate screen have this much each. */
+    maxImageBytes: Long = DEFAULT_MAX_IMAGE_BYTES,
 ) {
     private val commands = Channel<() -> Unit>(Channel.UNLIMITED)
     private val input = Channel<ByteArray>(Channel.UNLIMITED)
     private val firstSize = CompletableDeferred<TerminalSize>()
     private val sizes = Channel<TerminalSize>(Channel.CONFLATED)
+
+    @Volatile
+    private var connection: TerminalConnection? = null
 
     private val _title = MutableStateFlow("")
     private val _state = MutableStateFlow<SessionState>(SessionState.Connecting)
@@ -83,7 +89,14 @@ class TerminalSession(
                 // Programs may write the next update right after this one, so this is the moment to draw.
                 if (active) updateStart = TimeSource.Monotonic.markNow() else if (isFrameDue()) publish()
             }
+
+            override fun readImage(location: ImageLocation, name: String, offset: Long, maxLength: Int) = try {
+                connection?.readImage(location, name, offset, maxLength)
+            } catch (_: Exception) {
+                null
+            }
         },
+        maxImageBytes,
     )
 
     private val _frames = MutableStateFlow(emulator.frame())
@@ -134,9 +147,6 @@ class TerminalSession(
         sizes.trySend(size)
         firstSize.complete(size)
     }
-
-    /** How large a cell is in pixels, for programs that ask. */
-    fun setCellSize(width: Int, height: Int) = command { emulator.setCellSize(width, height) }
 
     fun setPalette(palette: TerminalPalette) = command { emulator.setPalette(palette) }
 
@@ -237,6 +247,7 @@ class TerminalSession(
 
     /** Passes everything in both directions until the other end has nothing more to say. */
     private suspend fun communicate(connection: TerminalConnection, output: Channel<ByteArray>) = coroutineScope {
+        this@TerminalSession.connection = connection
         _state.value = SessionState.Connected
         // Separate, because reading may block its thread and only stops when the connection is closed.
         val reader = produceOutput(connection)
@@ -280,6 +291,7 @@ class TerminalSession(
         while (true) {
             // The program may have crashed before the end of its update.
             if (emulator.synchronizedUpdate && updateStart.elapsedNow() > MAX_UPDATE_TIME) emulator.endSynchronizedUpdate()
+            if (emulator.animate()) isDirty = true
             // Draw when there is nothing else to do, or when it is about time.
             val isIdle = commands.isEmpty && (!isOpen || output.isEmpty)
             if (isDirty && !emulator.synchronizedUpdate && (isIdle || isFrameDue())) publish()
@@ -305,7 +317,7 @@ class TerminalSession(
                         }
                     }
                 }
-                if (isDirty) onTimeout(FRAME_TIME) {}
+                if (isDirty) onTimeout(FRAME_TIME) {} else emulator.untilNextImage()?.let { onTimeout(it) {} }
             }
         }
     }

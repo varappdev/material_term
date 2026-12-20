@@ -14,6 +14,14 @@ interface TerminalConnection {
     /** Does nothing if the other end has no notion of a size. */
     suspend fun resize(size: TerminalSize) {}
 
+    /**
+     * Reads an image that the program hasn't sent, but left at [name]. Returns at most [maxLength] bytes from
+     * [offset] on, or null if that isn't possible. This is only for programs on the same computer.
+     *
+     * [name] may come from anywhere, so be careful with what it leads to. Output waits until this returns.
+     */
+    fun readImage(location: ImageLocation, name: String, offset: Long, maxLength: Int): ByteArray? = null
+
     /** Ends the connection. A [read] that is waiting has to return or throw. May be called more than once. */
     fun close()
 }
