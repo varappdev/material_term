@@ -18,7 +18,7 @@ depends=(
     libxkbcommon
     wayland
 )
-makedepends=(git 'java-environment>=17')
+makedepends=(git 'java-environment>=17' librsvg)
 optdepends=(
     'libxcursor: for X11'
     'libxext: for X11'
@@ -33,6 +33,9 @@ build() {
     cd "$_repo"
     # With the default Java and not the newest, which Gradle may not know yet.
     ./gradlew :desktop-app:packageFiles
+    for size in 24 32 48 64 128 256 512; do
+        rsvg-convert -w $size -h $size -o "$srcdir/icon-$size.png" packaging/icons/material-term.svg
+    done
 }
 
 package() {
@@ -43,5 +46,12 @@ package() {
     chmod -R u=rwX,go=rX "$app"
     install -Dm755 packaging/arch/material-term.sh "$pkgdir/usr/bin/mterm"
     install -Dm644 -t "$pkgdir/usr/share/applications" packaging/arch/material-term.desktop
+    local icons=$pkgdir/usr/share/icons/hicolor
+    for size in 24 32 48 64 128 256 512; do
+        install -Dm644 "$srcdir/icon-$size.png" "$icons/${size}x$size/apps/$pkgname.png"
+    done
+    install -Dm644 -t "$icons/scalable/apps" packaging/icons/material-term.svg
+    # GTK recolours symbolic icons only from SVG.
+    install -Dm644 -t "$icons/symbolic/apps" packaging/icons/material-term-symbolic.svg
     install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSES/*
 }

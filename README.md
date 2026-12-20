@@ -228,5 +228,7 @@ your option.
 Google Sans Flex, in `desktop-app/src/main/composeResources/font`, is under the
 [SIL Open Font License 1.1](LICENSES/OFL-1.1).
 
+The icon in `packaging/icons` is Terminal from Google's Material Symbols, under the Apache License, Version 2.0.
+
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as
 defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
