@@ -40,6 +40,8 @@ internal class PointerHandler(
     /** Takes the cell whose link the user could open, as column and row. */
     private val hover: (Pair<Int, Int>?) -> Unit,
     private val openLink: (String) -> Unit,
+    /** Otherwise it leaves fingers to [TouchHandler]. */
+    private val scrollsWithFingers: Boolean = true,
 ) {
     private val frame: TerminalFrame get() = session.frames.value
 
@@ -65,6 +67,7 @@ internal class PointerHandler(
             val change = event.changes.first()
             val position = change.position
             if (change.type == PointerType.Touch) {
+                if (!scrollsWithFingers) continue
                 when (event.type) {
                     PointerEventType.Press -> {
                         scrolled = 0f
@@ -200,35 +203,15 @@ internal class PointerHandler(
     private fun cell(position: Offset): Pair<Int, Int> =
         metrics.columnAt(position, frame.size.columns) to metrics.rowAt(position, frame.size.rows)
 
-    private fun textPosition(position: Offset) = TextPosition(
-        frame.topLine + metrics.rowAt(position, frame.size.rows),
-        metrics.boundaryAt(position, frame.size.columns),
-    )
+    private fun textPosition(position: Offset) = frame.textPosition(position, metrics)
 
-    private fun wordAt(cell: Pair<Int, Int>): TerminalSelection? {
-        val [column, row] = cell
-        val line = frame.lines[row]
-        fun isWord(column: Int): Boolean {
-            if (line.isWideTail(column)) return true
-            val text = line.textAt(column)
-            return text.isNotBlank() && (text.length > 1 || text[0].isLetterOrDigit() || text[0] in WORD_PUNCTUATION || text[0] > '\u007F')
-        }
-        if (column >= line.length || !isWord(column)) return null
-        var start = column
-        while (start > 0 && isWord(start - 1)) start--
-        var end = column + 1
-        while (end < line.length && isWord(end)) end++
-        return TerminalSelection(TextPosition(frame.topLine + row, start), TextPosition(frame.topLine + row, end))
-    }
+    private fun wordAt(cell: Pair<Int, Int>): TerminalSelection? = frame.wordAt(cell.first, cell.second)
 
     private fun lineSelection(row: Int) =
         TerminalSelection(TextPosition(frame.topLine + row, 0), TextPosition(frame.topLine + row, frame.size.columns))
 
     private companion object {
         const val WHEEL_ROWS = 3
-
-        /** Together with letters and digits, so that a double click selects a whole path or address. */
-        const val WORD_PUNCTUATION = "_-./~:@%+#?&="
     }
 }
 
@@ -241,3 +224,26 @@ private fun PointerButtons.pressed(): List<MouseButton> = listOfNotNull(
 )
 
 private fun PointerEvent.modifiers() = with(keyboardModifiers) { KeyModifiers(isShiftPressed, isAltPressed, isCtrlPressed) }
+
+/** The gap between two characters that is closest to [position]. */
+internal fun TerminalFrame.textPosition(position: Offset, metrics: CellMetrics) =
+    TextPosition(topLine + metrics.rowAt(position, size.rows), metrics.boundaryAt(position, size.columns))
+
+/** The word at that cell, or null if there is only a blank or some punctuation. */
+internal fun TerminalFrame.wordAt(column: Int, row: Int): TerminalSelection? {
+    val line = lines[row]
+    fun isWord(column: Int): Boolean {
+        if (line.isWideTail(column)) return true
+        val text = line.textAt(column)
+        return text.isNotBlank() && (text.length > 1 || text[0].isLetterOrDigit() || text[0] in WORD_PUNCTUATION || text[0] > '\u007F')
+    }
+    if (column >= line.length || !isWord(column)) return null
+    var start = column
+    while (start > 0 && isWord(start - 1)) start--
+    var end = column + 1
+    while (end < line.length && isWord(end)) end++
+    return TerminalSelection(TextPosition(topLine + row, start), TextPosition(topLine + row, end))
+}
+
+/** Together with letters and digits, so that a double click selects a whole path or address. */
+private const val WORD_PUNCTUATION = "_-./~:@%+#?&="

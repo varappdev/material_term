@@ -11,8 +11,8 @@ its first user.
 - `terminal-core` and `terminal-ui` use public, common Kotlin, coroutines and Compose APIs only. Skia, SDL, AWT, JVM
   classes, Material and Compose internals belong in `desktop-app`, and processes in `terminal-pty`.
 - What a platform has to provide comes in as a parameter, like `onOpenLink` and `primarySelection` of `Terminal`.
-- These modules have no Android target, so nothing here checks them for Android. After using a new API in them, compile
-  a copy of both outside the repo with the plugin `com.android.kotlin.multiplatform.library`.
+- Both also have an Android target, which only gets compiled here. `InputField` is the one part that differs, as soft
+  keyboards need a real `InputConnection`. Changes to it or to `TouchInput.kt` have to be tried on a device.
 
 ## How it fits together
 

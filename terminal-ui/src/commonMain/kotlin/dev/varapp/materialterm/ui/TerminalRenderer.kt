@@ -61,7 +61,8 @@ internal class TerminalRenderer(
     private class SplitRow(val line: TerminalLine, val column: Int, val text: List<TextSegment>, val glyphs: List<GlyphAtlas.Layer>)
 
     private val mesh = RectangleMesh()
-    private val meshPaint = Paint()
+    /** White, because Android multiplies the colours of the vertices with it whatever the blend mode. */
+    private val meshPaint = Paint().apply { color = Color.White }
     private val emoji = EmojiMetrics(measurer, metrics)
     private val glyphAtlas = GlyphAtlas(measurer, metrics)
     private val textBuffer = StringBuilder(256)
@@ -191,6 +192,15 @@ internal class TerminalRenderer(
 
     private fun DrawScope.drawMesh(mesh: Vertices?, y: Float) {
         if (mesh == null) return
+        if (!drawsVertices) {
+            val positions = mesh.positions
+            for (index in positions.indices step 8) {
+                val topLeft = Offset(positions[index], y + positions[index + 1])
+                val size = Size(positions[index + 6] - positions[index], positions[index + 7] - positions[index + 1])
+                drawRect(Color(mesh.colors[index / 2]), topLeft, size)
+            }
+            return
+        }
         translate(top = y) {
             // Takes the colours of the vertices, and not that of the paint.
             drawIntoCanvas { it.drawVertices(mesh, BlendMode.Dst, meshPaint) }
@@ -256,7 +266,7 @@ internal class TerminalRenderer(
             null
         }
         if (!hasText) return Row(backgrounds, emptyList(), emptyList(), blocks, separatorCells, hasLines)
-        val segments = layOut(line, colors, useAtlas = styleChanges >= ATLAS_STYLE_CHANGES)
+        val segments = layOut(line, colors, useAtlas = drawsVertices && styleChanges >= ATLAS_STYLE_CHANGES)
         return Row(backgrounds, segments, glyphAtlas.build(), blocks, separatorCells, hasLines)
     }
 

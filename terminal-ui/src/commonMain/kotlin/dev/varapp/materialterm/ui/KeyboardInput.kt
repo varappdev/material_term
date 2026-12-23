@@ -118,9 +118,16 @@ internal class KeyboardHandler(private val session: TerminalSession) {
     private var typing: Pair<Key, TerminalKeyEvent>? = null
 
     /** Returns false for keys that type a character. Those take the way through the input method. */
-    fun handle(event: KeyEvent, locks: PointerKeyboardModifiers, actions: TerminalActions): Boolean {
+    fun handle(
+        event: KeyEvent,
+        locks: PointerKeyboardModifiers,
+        actions: TerminalActions,
+        /** Those that are held somewhere else, such as on the screen. */
+        held: KeyModifiers = KeyModifiers.None,
+    ): Boolean {
         val modifiers = KeyModifiers(
-            event.isShiftPressed, event.isAltPressed, event.isCtrlPressed, event.isMetaPressed,
+            event.isShiftPressed || held.shift, event.isAltPressed || held.alt,
+            event.isCtrlPressed || held.ctrl, event.isMetaPressed || held.meta,
             locks.isCapsLockOn, locks.isNumLockOn,
         )
         return when (event.type) {

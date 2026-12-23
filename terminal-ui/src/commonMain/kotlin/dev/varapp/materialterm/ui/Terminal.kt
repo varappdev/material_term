@@ -14,6 +14,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +60,7 @@ import dev.varapp.materialterm.core.TerminalImage
 import dev.varapp.materialterm.core.TerminalPalette
 import dev.varapp.materialterm.core.TerminalSelection
 import dev.varapp.materialterm.core.TerminalSession
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -82,6 +84,9 @@ interface PrimarySelection {
  * through. Text stays opaque, and so do backgrounds that programs choose. [backgroundColor] gets the default
  * background and returns what to draw for it, for example on the way there from another one. It is called while
  * drawing, so a state that it reads only draws the terminal again.
+ *
+ * Without [touchGestures] fingers only scroll. [state] tells what is selected. [inputInterceptor] is for Android, and
+ * gets keys and text before the terminal.
  */
 @Composable
 fun Terminal(
@@ -96,14 +101,21 @@ fun Terminal(
     primarySelection: PrimarySelection? = null,
     onOpenLink: (String) -> Unit = LocalUriHandler.current::openUri,
     imageBitmap: (TerminalImage) -> ImageBitmap = ::defaultImageBitmap,
+    state: TerminalState = remember(session) { TerminalState() },
+    touchGestures: TouchGestures? = null,
+    inputInterceptor: TerminalInputInterceptor? = null,
+    cursorBlink: Duration = CURSOR_BLINK,
 ) {
     val frame = remember(session) { mutableStateOf(session.frames.value) }
     val images = remember(session, imageBitmap) { ImageBitmaps(imageBitmap) }
-    LaunchedEffect(session, images) {
+    LaunchedEffect(session, images, state) {
         session.frames.collect { latest ->
             if (latest.images.isNotEmpty() || !images.isEmpty) images.load(latest.images)
             // Waits for the display, so that the session makes as many frames as it can show.
-            withFrameNanos { frame.value = latest }
+            withFrameNanos {
+                frame.value = latest
+                state.frame = latest
+            }
             session.frameShown()
         }
     }
@@ -114,7 +126,8 @@ fun Terminal(
     }
     val renderer = remember(measurer, metrics, images) { TerminalRenderer(measurer, metrics, images) }
 
-    var selection by remember(session) { mutableStateOf<TerminalSelection?>(null) }
+    SideEffect { state.metrics = metrics }
+
     var isInputFocused by remember { mutableStateOf(false) }
     val isFocused = isInputFocused && LocalWindowInfo.current.isWindowFocused
     var isCursorOn by remember { mutableStateOf(true) }
@@ -139,33 +152,47 @@ fun Terminal(
     LaunchedEffect(session, clipboard) { session.copiedTexts.collect { clipboard.setText(AnnotatedString(it)) } }
     LaunchedEffect(session, metrics, size) { metrics.terminalSize(size)?.let(session::resize) }
     LaunchedEffect(session, isFocused) { session.focusChanged(isFocused) }
-    LaunchedEffect(session) {
+    LaunchedEffect(session, state) {
         // The selected rows are gone, or have other numbers.
-        session.frames.map { it.size to it.isAlternateScreen }.distinctUntilChanged().drop(1).collect { selection = null }
+        session.frames.map { it.size to it.isAlternateScreen }.distinctUntilChanged().drop(1).collect { state.selection = null }
     }
-    LaunchedEffect(session) {
+    LaunchedEffect(session, cursorBlink) {
         session.frames.map { it.cursor }.distinctUntilChanged().collectLatest { cursor ->
             isCursorOn = true
             while (cursor?.blinking == true) {
-                delay(CURSOR_BLINK)
+                delay(cursorBlink)
                 isCursorOn = !isCursorOn
             }
         }
     }
     LaunchedEffect(focusRequester) { focusRequester.requestFocus() }
 
+    val currentGestures by rememberUpdatedState(touchGestures)
+    val hasGestures = touchGestures != null
+    val touchHandler = remember(session, state, metrics, scope) {
+        TouchHandler(
+            session,
+            state,
+            metrics,
+            scope,
+            gestures = { currentGestures ?: TouchGestures() },
+            requestFocus = { focusRequester.requestFocus() },
+            openLink = { openLink(it) },
+        )
+    }
+
     Box(
         modifier
             .clipToBounds()
             .onSizeChanged { size = it }
             .pointerHoverIcon(if (hoveredLink != null) PointerIcon.Hand else pointerShape.icon)
-            .pointerInput(session, metrics, primarySelection) {
+            .pointerInput(session, metrics, primarySelection, state, hasGestures) {
                 val handler = PointerHandler(
                     session,
                     metrics,
-                    select = { selection = it },
+                    select = { state.selection = it },
                     selected = {
-                        val selected = selection
+                        val selected = state.selection
                         if (selected != null && primarySelection != null) {
                             scope.launch { primarySelection.text = session.text(selected) }
                         }
@@ -174,6 +201,7 @@ fun Terminal(
                     requestFocus = { focusRequester.requestFocus() },
                     hover = { hoveredCell = it },
                     openLink = { openLink(it) },
+                    scrollsWithFingers = !hasGestures,
                 )
                 with(handler) { handle() }
             },
@@ -181,14 +209,15 @@ fun Terminal(
         Spacer(
             Modifier.fillMaxSize().drawBehind {
                 val showCursor = isCursorOn || !isFocused
-                with(renderer) { draw(frame.value, selection, hoveredLink, isFocused, showCursor, backgroundOpacity, backgroundColor) }
+                with(renderer) { draw(frame.value, state.selection, hoveredLink, isFocused, showCursor, backgroundOpacity, backgroundColor) }
             },
         )
         InputField(
             session = session,
             isFocused = isFocused,
-            selection = { selection },
-            clearSelection = { selection = null },
+            selection = { state.selection },
+            clearSelection = { state.selection = null },
+            interceptor = inputInterceptor,
             style = metrics.style.copy(color = Color(0xFF000000.toInt() or frame.value.palette.foreground)),
             modifier = Modifier
                 .offset {
@@ -201,6 +230,11 @@ fun Terminal(
                 .focusRequester(focusRequester)
                 .onFocusChanged { isInputFocused = it.isFocused },
         )
+        if (hasGestures) {
+            // Above the input field, which would keep the touches around the cursor for itself.
+            Box(Modifier.fillMaxSize().pointerInput(touchHandler) { with(touchHandler) { handle() } })
+            SelectionHandles(state, metrics, touchHandler) { Color(0xFF000000.toInt() or frame.value.palette.cursor) }
+        }
         hoveredLink?.takeIf { it.isHidden }?.let { link ->
             // Not where the link itself may be.
             val alignment = if (link.cells.any { it.row >= frame.value.size.rows - 2 }) Alignment.TopStart else Alignment.BottomStart
@@ -234,7 +268,7 @@ private val PointerShape.icon: PointerIcon
  * keys, input methods and the keyboards of phones. It sits at the cursor, where those show what they compose.
  */
 @Composable
-private fun InputField(
+internal fun TextFieldInput(
     session: TerminalSession,
     isFocused: Boolean,
     selection: () -> TerminalSelection?,

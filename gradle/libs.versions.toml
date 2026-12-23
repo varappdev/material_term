@@ -1,5 +1,6 @@
 [versions]
 kotlin = "2.5.0"
+agp = "9.5.3"
 compose = "1.14.0-alpha01"
 coroutines = "1.11.0"
 pty4j = "0.14.0"
@@ -27,6 +28,7 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 jtoml = { module = "io.github.wasabithumb:jtoml", version.ref = "jtoml" }
 
 [plugins]
+android-multiplatform-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

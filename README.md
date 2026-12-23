@@ -1,7 +1,7 @@
 # Material Term
 
-A terminal emulator in Kotlin Multiplatform and Compose Multiplatform. It runs on the desktop for now, but only
-two small modules know that.
+A terminal emulator in Kotlin Multiplatform and Compose Multiplatform. The app here is for the desktop, and only
+two small modules know that. The other two also have an Android target.
 
 | Module | What it is |
 | --- | --- |
@@ -198,12 +198,13 @@ one reports, unless your shell sends `\e]9;4;0\a` with its prompt.
 
 For Android:
 
-1. Add an Android target to `:terminal-core` and `:terminal-ui`, with the plugin
-   `com.android.kotlin.multiplatform.library`. Their code compiles for Android as it is, but has not run there.
+1. Building the Android target needs the Android SDK.
 2. Write a `TerminalConnection`, for example around the console streams of a virtual machine. A serial console
    has no size, so programs in it need another way to learn it, such as `stty`.
-3. Add a row of keys for Escape, Ctrl, Tab and the arrows, which call `session.press` and `session.type`.
-   Backspace on soft keyboards that don't send it as a key needs work in `InputField` too.
+3. Add a row of keys for Escape, Ctrl, Tab and the arrows, which call `session.press` and `session.type`. An
+   `inputInterceptor` sees what the keyboard sends first, for example to add a Ctrl that is held on that row.
+4. Pass `touchGestures` to say what a tap and a pinch do. Holding a finger selects text, with handles.
+5. Pass a `TerminalState` to draw your own buttons next to the selection.
 
 ## What is missing
 
